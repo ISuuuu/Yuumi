@@ -3,7 +3,7 @@
 //! - H01: 已连接状态呈现统一页头（「主页」标题 + 「客户端连接成功」绿色徽章 + 副标题）、
 //!   召唤师概览卡（头像 + 等级徽章 / 昵称#Tag / 段位行 / 「查看生涯」按钮）、
 //!   游戏阶段卡（阶段图标 + 阶段名 + 「进行中」徽章 + 描述文案 / PID+Port / 「● LCU 在线」）、
-//!   快捷入口 3 列网格（生涯 / 战绩查询 / 对局信息 / OP.GG / 其他功能），
+//!   快捷入口 3 列网格（生涯 / 战绩查询 / 对局信息 / OP.GG / 其他功能 / 海克斯出装），
 //!   右下角绝对定位猫咪 Logo (120x120px) 带 hover 效果。
 //! - H02: 未连接离线状态居中纵向排布：Logo 图 (96x96)、说明、带播放三角图标的「启动英雄联盟客户端」按钮、客户端路径列表（有路径才显示）、底部等待环与「等待英雄联盟客户端启动中...」。
 //! - H03: 路径列表上方显示「客户端启动路径:」，单选 radio 与高亮边框；WeGame 标记（WEGAME_MARKER / "WEGAME"）默认选中，展示彩色 WeGame 徽章，次文案显示配置路径或斜体「未设置 WeGame 路径」；点击切换选中路径，点击启动调用 launch_lol_client。
@@ -105,7 +105,7 @@ impl HomeView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn render<F1, F2, F3, F4>(
+    pub fn render<F1, F2, F3, F4, F5>(
         &self,
         status: &ConnectionStatus,
         summoner: Option<&SummonerInfo>,
@@ -115,12 +115,14 @@ impl HomeView {
         on_launch: F2,
         on_navigate: F3,
         on_open_opgg: F4,
+        on_open_aram: F5,
     ) -> impl IntoElement
     where
         F1: Fn(String, &mut Window, &mut App) + 'static + Clone,
         F2: Fn(&mut Window, &mut App) + 'static + Clone,
         F3: Fn(Route, &mut Window, &mut App) + 'static + Clone,
         F4: Fn(&mut Window, &mut App) + 'static + Clone,
+        F5: Fn(&mut Window, &mut App) + 'static + Clone,
     {
         if matches!(status, ConnectionStatus::Connected { .. }) {
             div()
@@ -146,7 +148,11 @@ impl HomeView {
                                     on_navigate.clone(),
                                 ))
                                 .child(self.render_phase_card(status, phase))
-                                .child(self.render_quick_access(on_navigate, on_open_opgg)),
+                                .child(self.render_quick_access(
+                                    on_navigate,
+                                    on_open_opgg,
+                                    on_open_aram,
+                                )),
                         ),
                 )
                 .child(
@@ -438,11 +444,17 @@ impl HomeView {
             )
     }
 
-    /// H01 快捷入口：3 列网格（第二行 2 张磁贴 + 1 个空占位保持列宽一致）
-    fn render_quick_access<F3, F4>(&self, on_navigate: F3, on_open_opgg: F4) -> impl IntoElement
+    /// H01 快捷入口：3 列网格（两行各 3 张磁贴）
+    fn render_quick_access<F3, F4, F5>(
+        &self,
+        on_navigate: F3,
+        on_open_opgg: F4,
+        on_open_aram: F5,
+    ) -> impl IntoElement
     where
         F3: Fn(Route, &mut Window, &mut App) + 'static + Clone,
         F4: Fn(&mut Window, &mut App) + 'static + Clone,
+        F5: Fn(&mut Window, &mut App) + 'static + Clone,
     {
         let nav_career = on_navigate.clone();
         let nav_search = on_navigate.clone();
@@ -503,8 +515,13 @@ impl HomeView {
                         "自动接受、自动选人与实用工具",
                         move |win, app| nav_tools(Route::Tools, win, app),
                     ))
-                    // 第三列空占位：保持磁贴宽度与第一行一致（对齐 YuumiX 网格布局）
-                    .child(div().flex_1()),
+                    .child(quick_tile(
+                        "quick-aram",
+                        "icons/hex.svg",
+                        "海克斯出装",
+                        "大乱斗海克斯强化与出装推荐",
+                        move |win, app| on_open_aram(win, app),
+                    )),
             )
     }
 
@@ -1044,5 +1061,89 @@ mod tests {
         // 无排位数据
         assert!(home_solo_entry(None).is_none());
         assert!(home_solo_entry(Some(&RankedStats::default())).is_none());
+    }
+}
+
+#[cfg(test)]
+mod render_tests {
+    // 精确导入：本文件顶层 `use gpui::*` 会经 super::* 把 gpui::test 属性宏带进作用域、
+    // 遮蔽标准 #[test]（见 theme.rs 先例），测试模块不能 use super::*
+    use super::{HomeView, Route};
+    use crate::services::ConnectionStatus;
+    use gpui::{
+        point, px, size, App, AppContext, Context, IntoElement, Render, TestAppContext, Window,
+    };
+    use yuumi_core::lcu::LcuConnectionInfo;
+    use yuumi_core::parsers::game_info::{RankedQueueEntry, RankedStats};
+    use yuumi_core::parsers::summoner::SummonerInfo;
+
+    /// 承载一次 `HomeView::render` 结果的壳视图：交互监听绘制时需要一个「当前渲染的视图」
+    struct HomeShell {
+        summoner: Option<SummonerInfo>,
+        ranked: Option<RankedStats>,
+    }
+
+    impl Render for HomeShell {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            HomeView::new().render(
+                &ConnectionStatus::Connected {
+                    info: LcuConnectionInfo {
+                        pid: 1234,
+                        port: 5678,
+                        token: String::new(),
+                        server: None,
+                    },
+                    summoner: Box::new(self.summoner.clone()),
+                },
+                self.summoner.as_ref(),
+                self.ranked.as_ref(),
+                "Lobby",
+                |_: String, _: &mut Window, _: &mut App| {},
+                |_: &mut Window, _: &mut App| {},
+                |_: Route, _: &mut Window, _: &mut App| {},
+                |_: &mut Window, _: &mut App| {},
+                |_: &mut Window, _: &mut App| {},
+            )
+        }
+    }
+
+    /// 已连接主页：召唤师信息加载中 / 已就绪，均含 6 张快捷入口磁贴（覆盖「海克斯出装」入口）
+    #[gpui::test]
+    fn renders_connected_home_with_quick_access(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        let mut ranked = RankedStats::default();
+        ranked.queue_map.insert(
+            "RANKED_SOLO_5x5".to_string(),
+            RankedQueueEntry {
+                tier: "GOLD".to_string(),
+                division: "I".to_string(),
+                league_points: 45,
+                wins: 9,
+                losses: 3,
+                ..Default::default()
+            },
+        );
+        let loaded = Some(SummonerInfo {
+            account_id: None,
+            display_name: None,
+            game_name: Some("测试召唤师".to_string()),
+            tag_line: Some("0000".to_string()),
+            percent_complete_for_next_level: None,
+            privacy: None,
+            profile_icon_id: Some(29),
+            puuid: String::new(),
+            summoner_id: None,
+            summoner_level: Some(123),
+            xp_since_last_level: None,
+            xp_until_next_level: None,
+        });
+        for (summoner, ranked) in [(None, None), (loaded, Some(ranked))] {
+            let shell = cx.update(|_, cx| cx.new(|_| HomeShell { summoner, ranked }));
+            cx.draw(
+                point(px(0.0), px(0.0)),
+                size(px(800.0), px(900.0)),
+                |_, _| shell.clone(),
+            );
+        }
     }
 }

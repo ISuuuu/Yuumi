@@ -875,7 +875,7 @@ impl MainWindow {
         }
     }
 
-    /// 对局信息页「海克斯出装」入口：按本人当前英雄打开推荐窗口
+    /// 对局信息页「海克斯出装」与首页快捷入口：按本人当前英雄打开推荐窗口
     pub(super) fn open_aram_window_for_current_game(&mut self, cx: &mut Context<Self>) {
         let champion_id = self.aram_my_champion();
         self.open_aram_window((champion_id > 0).then_some(champion_id), false, cx);

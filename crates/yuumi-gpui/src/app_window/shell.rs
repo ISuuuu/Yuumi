@@ -473,6 +473,7 @@ impl MainWindow {
         let view_launch = view_entity.clone();
         let view_nav = view_entity.clone();
         let view_opgg = view_entity.clone();
+        let view_aram = view_entity.clone();
         el.child(self.home_view.render(
             &self.connection_status,
             self.own_summoner.as_ref(),
@@ -520,6 +521,11 @@ impl MainWindow {
             move |_win, app| {
                 view_opgg.update(app, |this, cx| {
                     this.open_opgg_window(cx);
+                });
+            },
+            move |_win, app| {
+                view_aram.update(app, |this, cx| {
+                    this.open_aram_window_for_current_game(cx);
                 });
             },
         ))
