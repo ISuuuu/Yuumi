@@ -1219,9 +1219,12 @@ impl GameInfoView {
                     .border_t_1()
                     .border_color(Theme::CARD_BORDER().opacity(0.5))
                     // 左侧：所选英雄熟练度（Lv/点数 + 招牌·练英雄）+ 近期位置分布
+                    // 概览卡宽度固定 250px 列，内容放不下时让位置分布整体换到第二行，
+                    // 避免横向溢出叠到右侧常用英雄头像上
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap(px(4.0))
                             .flex_1()
@@ -1234,30 +1237,35 @@ impl GameInfoView {
                             )
                             .child(render_position_stats(player)),
                     )
-                    // 右侧：近期常用英雄小头像
-                    .child(div().flex().items_center().gap(px(4.0)).children(
-                        player.top_champions.iter().take(3).map(|c| {
-                            with_tooltip(
-                                format!("gi-champ-{}-{}", player.puuid, c.champion_id),
-                                div()
-                                    .size(px(18.0))
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(Theme::CARD_BORDER())
-                                    .overflow_hidden()
-                                    .child(
-                                        LcuImage::new(format!(
-                                            "/lol-game-data/assets/v1/champion-icons/{}.png",
-                                            c.champion_id
-                                        ))
+                    // 右侧：近期常用英雄小头像（固定尺寸，不参与收缩，避免被挤扁）
+                    .child(
+                        div()
+                            .flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap(px(4.0))
+                            .children(player.top_champions.iter().take(3).map(|c| {
+                                with_tooltip(
+                                    format!("gi-champ-{}-{}", player.puuid, c.champion_id),
+                                    div()
                                         .size(px(18.0))
-                                        .shape(LcuImageShape::Circle)
-                                        .placeholder("?".to_string()),
-                                    ),
-                                champion_tooltip(c, player.recent_match_count),
-                            )
-                        }),
-                    )),
+                                        .rounded_full()
+                                        .border_1()
+                                        .border_color(Theme::CARD_BORDER())
+                                        .overflow_hidden()
+                                        .child(
+                                            LcuImage::new(format!(
+                                                "/lol-game-data/assets/v1/champion-icons/{}.png",
+                                                c.champion_id
+                                            ))
+                                            .size(px(18.0))
+                                            .shape(LcuImageShape::Circle)
+                                            .placeholder("?".to_string()),
+                                        ),
+                                    champion_tooltip(c, player.recent_match_count),
+                                )
+                            })),
+                    ),
             )
             .into_any_element()
     }
@@ -1994,6 +2002,7 @@ impl GameInfoView {
                             .min_w_0()
                             .flex()
                             .flex_col()
+                            .items_start()
                             .justify_center()
                             // KDA 击杀/死亡/助攻 (D 为红字加粗, G08)
                             .child(
@@ -2874,7 +2883,7 @@ fn position_icon(position: PositionKey, size: f32) -> AnyElement {
     }
 }
 
-/// 列头位置行：分路图标 + 简称与占比，次位置用 / 分隔；无分路数据时返回空
+/// 列头位置行：分路图标 + 占比（图标已表意，不再重复分路简称），次位置用 / 分隔；无分路数据时返回空
 fn position_icon_stats(positions: Option<&AggregatedPositions>) -> Vec<AnyElement> {
     let Some(positions) = positions else {
         return Vec::new();
@@ -2882,22 +2891,22 @@ fn position_icon_stats(positions: Option<&AggregatedPositions>) -> Vec<AnyElemen
     let Some(primary) = positions.primary_position else {
         return Vec::new();
     };
-    let label = |position: PositionKey, percentage: u32| {
+    let label = |percentage: u32| {
         div()
             .text_size(px(8.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(Theme::TEXT_MUTED())
-            .child(format!("{} {}%", position.short_name(), percentage))
+            .child(format!("{}%", percentage))
             .into_any_element()
     };
     let mut items = vec![
         position_icon(primary, 10.0),
-        label(primary, positions.primary_percentage),
+        label(positions.primary_percentage),
     ];
     if let Some(secondary) = positions.secondary_position {
         items.push(span_sep().into_any_element());
         items.push(position_icon(secondary, 10.0));
-        items.push(label(secondary, positions.secondary_percentage));
+        items.push(label(positions.secondary_percentage));
     }
     items
 }
