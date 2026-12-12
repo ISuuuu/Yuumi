@@ -1,0 +1,537 @@
+{
+  "service": "aramgg-client-api",
+  "apiVersion": "client-v1",
+  "locale": "zh-CN",
+  "gamePatch": "16.23",
+  "dataVersion": "16.23.6",
+  "generatedAt": "2026-12-08T09:42:04.472Z",
+  "resource": "items",
+  "total": 23,
+  "data": [
+    {
+      "id": 1001,
+      "name": "鞋子",
+      "description": "<mainText><stats><attention>25</attention>移动速度</stats><br><br></mainText>",
+      "price": 300,
+      "priceTotal": 300,
+      "from": [],
+      "to": [
+        3117,
+        3158,
+        3047,
+        3009,
+        3111,
+        3006,
+        3005,
+        3008,
+        3010,
+        3020
+      ],
+      "categories": [
+        "Boots"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/1001.png"
+    },
+    {
+      "id": 1004,
+      "name": "仙女护符",
+      "description": "<mainText><stats><attention>50%</attention>基础法力回复</stats><br><br></mainText>",
+      "price": 200,
+      "priceTotal": 200,
+      "from": [],
+      "to": [
+        3114,
+        3012,
+        4642
+      ],
+      "categories": [
+        "ManaRegen"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/1004.png"
+    },
+    {
+      "id": 1006,
+      "name": "治疗宝珠",
+      "description": "<mainText><stats><attention>100%</attention>基础生命回复</stats><br><br></mainText>",
+      "price": 300,
+      "priceTotal": 300,
+      "from": [],
+      "to": [
+        3801,
+        3211,
+        323109,
+        3109
+      ],
+      "categories": [
+        "HealthRegen"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/1006.png"
+    },
+    {
+      "id": 1011,
+      "name": "巨人腰带",
+      "description": "<mainText><stats><attention>350</attention>生命值</stats><br><br></mainText>",
+      "price": 500,
+      "priceTotal": 900,
+      "from": [
+        1028
+      ],
+      "to": [
+        3119,
+        8001,
+        3748,
+        3083,
+        3039,
+        2525,
+        3084,
+        3116,
+        3143,
+        323119,
+        6665,
+        4637,
+        6609,
+        6667
+      ],
+      "categories": [
+        "Health"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/1011.png"
+    },
+    {
+      "id": 1018,
+      "name": "灵巧披风",
+      "description": "<mainText><stats><attention>15%</attention>暴击几率</stats><br><br></mainText>",
+      "price": 600,
+      "priceTotal": 600,
+      "from": [],
+      "to": [
+        6670,
+        123430,
+        3086,
+        3095,
+        3039,
+        6676,
+        3031,
+        3033,
+        3508,
+        667666
+      ],
+      "categories": [
+        "CriticalStrike"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/1018.png"
+    },
+    {
+      "id": 1026,
+      "name": "爆裂魔杖",
+      "description": "<mainText><stats><attention>45</attention>法术强度</stats><br><br></mainText>",
+      "price": 850,
+      "priceTotal": 850,
+      "from": [],
+      "to": [
+        3115,
+        326657,
+        326621,
+        3100,
+        3118,
+        2510,
+        2522,
+        3116,
+        324005,
+        3135,
+        3165,
+        4637,
+        6621,
+        6657
+      ],
+      "categories": [
+        "SpellDamage"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/1026.png"
+    },
+    {
+      "id": 1027,
+      "name": "蓝水晶",
+      "description": "<mainText><stats><attention> 300</attention>法力</stats><br><br></mainText>",
+      "price": 300,
+      "priceTotal": 300,
+      "from": [],
+      "to": [
+        3803,
+        3024,
+        3802
+      ],
+      "categories": [
+        "Mana"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/1027.png"
+    },
+    {
+      "id": 1028,
+      "name": "红水晶",
+      "description": "<mainText><stats><attention>150</attention>生命值</stats><br><br></mainText>",
+      "price": 400,
+      "priceTotal": 400,
+      "from": [],
+      "to": [
+        323075,
+        323107,
+        1011,
+        323222,
+        4635,
+        6035,
+        3801,
+        2526,
+        2021,
+        3211,
+        4401,
+        3023,
+        3161,
+        6662,
+        6660,
+        3803,
+        3068,
+        2502,
+        3012,
+        3044,
+        3053,
+        3066,
+        3067,
+        3075,
+        326617,
+        3147,
+        3152,
+        322526,
+        3742
+      ],
+      "categories": [
+        "Health"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/1028.png"
+    },
+    {
+      "id": 3118,
+      "name": "残疫",
+      "description": "<mainText><stats><attention>90</attention>法术强度<br><attention> 600</attention>法力<br><attention>15</attention>技能急速</stats><br><br><passive>蔑视</passive><br>获得20终极技能急速。<br><br><passive>憎恨之雾</passive><br>在用你的终极技能对一个英雄造成伤害时，灼烧其脚下的地面3秒，每秒造成<magicDamage>魔法伤害</magicDamage>并削减其<scaleMR>魔法抗性</scaleMR>。<br></mainText>",
+      "price": 650,
+      "priceTotal": 2700,
+      "from": [
+        3802,
+        1026
+      ],
+      "to": [],
+      "categories": [
+        "SpellDamage",
+        "Mana",
+        "AbilityHaste"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/3118.png"
+    },
+    {
+      "id": 4645,
+      "name": "影焰",
+      "description": "<mainText><stats><attention>110</attention>法术强度<br><attention>15</attention>法术穿透</stats><br><br><passive>余烬绽放</passive><br><magicDamage>魔法伤害</magicDamage>和<trueDamage>真实伤害</trueDamage>会<attention>暴击</attention>低于40%生命值的敌人，造成20%提升伤害。 </mainText>",
+      "price": 900,
+      "priceTotal": 3200,
+      "from": [
+        3145,
+        1058
+      ],
+      "to": [],
+      "categories": [
+        "SpellDamage",
+        "MagicPenetration"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/4645.png"
+    },
+    {
+      "id": 3089,
+      "name": "灭世者的死亡之帽",
+      "description": "<mainText><stats><attention>130</attention>法术强度</stats><br><br><passive>魔法乐章</passive><br>使你的总<scaleAP>法术强度提升30%</scaleAP>。</mainText>",
+      "price": 1100,
+      "priceTotal": 3500,
+      "from": [
+        1058,
+        1058
+      ],
+      "to": [],
+      "categories": [
+        "SpellDamage"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/3089.png"
+    },
+    {
+      "id": 3020,
+      "name": "法师之靴",
+      "description": "<mainText><stats><attention>12</attention>法术穿透<br><attention>45</attention>移动速度</stats><br><br></mainText>",
+      "price": 800,
+      "priceTotal": 1100,
+      "from": [
+        1001
+      ],
+      "to": [
+        3175
+      ],
+      "categories": [
+        "Boots",
+        "MagicPenetration"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/3020.png"
+    },
+    {
+      "id": 4646,
+      "name": "风暴狂涌",
+      "description": "<mainText><stats><attention>90</attention>法术强度<br><attention>15</attention>法术穿透<br><attention>6%</attention>移动速度</stats><br><br><passive>风暴掠袭</passive> <br>在2.5秒内对一个英雄造成相当于其25%最大生命值的伤害时，对其施加<passive>风啸</passive>。<br><br><passive>风啸</passive><br>在2秒后，造成<magicDamage>魔法伤害</magicDamage>。如果目标在<passive>风啸</passive>触发前阵亡，那么它会对附近的敌人们造成伤害。</mainText>",
+      "price": 800,
+      "priceTotal": 2800,
+      "from": [
+        3145,
+        3113
+      ],
+      "to": [],
+      "categories": [
+        "SpellDamage",
+        "GoldPer",
+        "NonbootsMovement",
+        "MagicPenetration"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/4646.png"
+    },
+    {
+      "id": 6653,
+      "name": "兰德里的折磨",
+      "description": "<mainText><stats><attention>60</attention>法术强度<br><attention>300</attention>生命值</stats><br><br><passive>折磨</passive><br>伤害型技能会灼烧敌人，每秒造成<magicDamage>2%最大生命值的魔法伤害</magicDamage>，持续3秒。<br><br><passive>受苦</passive><br>在与敌方英雄作战时，每过1秒，就会造成2%额外伤害，至多至6%。</mainText>",
+      "price": 800,
+      "priceTotal": 3000,
+      "from": [
+        3147,
+        2508
+      ],
+      "to": [],
+      "categories": [
+        "Health",
+        "SpellDamage"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/6653.png"
+    },
+    {
+      "id": 3135,
+      "name": "虚空之杖",
+      "description": "<mainText><stats><attention>95</attention>法术强度<br><attention>40%</attention>法术穿透</stats><br><br></mainText>",
+      "price": 1050,
+      "priceTotal": 3000,
+      "from": [
+        4630,
+        1026
+      ],
+      "to": [],
+      "categories": [
+        "MagicPenetration",
+        "SpellDamage"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/3135.png"
+    },
+    {
+      "id": 6655,
+      "name": "卢登的回声",
+      "description": "<mainText><stats><attention>100</attention>法术强度<br><attention> 600</attention>法力<br><attention>10</attention>技能急速</stats><br><br><passive>回声</passive><br>伤害型技能会发射6道回声，对目标和附近的敌人造成<magicDamage>额外魔法伤害</magicDamage>。剩余回声会对主要目标发射，造成20%伤害。<br></mainText>",
+      "price": 450,
+      "priceTotal": 2750,
+      "from": [
+        3802,
+        3145
+      ],
+      "to": [],
+      "categories": [
+        "SpellDamage",
+        "Mana",
+        "CooldownReduction",
+        "AbilityHaste"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/6655.png"
+    },
+    {
+      "id": 3116,
+      "name": "瑞莱的冰晶节杖",
+      "description": "<mainText><stats><attention>65</attention>法术强度<br><attention>400</attention>生命值</stats><br><br><passive>凝霜</passive><br>伤害型技能会使敌人<keyword>减速</keyword>30%，持续1秒。</mainText>",
+      "price": 450,
+      "priceTotal": 2600,
+      "from": [
+        1026,
+        1011,
+        1052
+      ],
+      "to": [],
+      "categories": [
+        "Health",
+        "SpellDamage",
+        "Slow"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/3116.png"
+    },
+    {
+      "id": 3157,
+      "name": "中娅沙漏",
+      "description": "<mainText><stats><attention>105</attention>法术强度<br><attention>50</attention>护甲</stats><br><br><br> <br><active>时间停止</active><br>进入<keyword>凝滞</keyword>状态2.5秒。</mainText>",
+      "price": 450,
+      "priceTotal": 3250,
+      "from": [
+        1058,
+        2420
+      ],
+      "to": [],
+      "categories": [
+        "Armor",
+        "SpellDamage",
+        "Active"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/3157.png"
+    },
+    {
+      "id": 2503,
+      "name": "黯炎火炬",
+      "description": "<mainText><stats><attention>80</attention>法术强度<br><attention> 600</attention>法力<br><attention>20</attention>技能急速</stats><br><br><passive>邪焰</passive><br>伤害型技能造成<magicDamage>额外魔法伤害</magicDamage>，持续3秒。<br><br><passive>黯炎</passive><br>被你的<passive>邪焰</passive>影响的每个敌方英雄、史诗级野怪和大型野怪都会为你提供<scaleAP>4%法术强度</scaleAP>。</mainText>",
+      "price": 700,
+      "priceTotal": 2800,
+      "from": [
+        3802,
+        2508
+      ],
+      "to": [],
+      "categories": [
+        "SpellDamage",
+        "Mana",
+        "CooldownReduction",
+        "AbilityHaste"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/2503.png"
+    },
+    {
+      "id": 3165,
+      "name": "莫雷洛秘典",
+      "description": "<mainText><stats><attention>75</attention>法术强度<br><attention>350</attention>生命值<br><attention>15</attention>技能急速</stats><br><br><passive>重伤</passive><br>对敌方英雄造成<magicDamage>魔法伤害</magicDamage>时会施加持续3秒的<keyword>40%重伤</keyword>效果。</mainText>",
+      "price": 400,
+      "priceTotal": 2850,
+      "from": [
+        3916,
+        1026,
+        3067
+      ],
+      "to": [],
+      "categories": [
+        "Health",
+        "SpellDamage",
+        "CooldownReduction",
+        "AbilityHaste"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/3165.png"
+    },
+    {
+      "id": 6657,
+      "name": "时光之杖",
+      "description": "<mainText><stats><attention>45</attention>法术强度<br><attention>350</attention>生命值<br><attention> 500</attention>法力</stats><br><br><passive>时无限</passive><br>这件装备每60秒获得<scaleHealth>10生命值</scaleHealth>、<scaleMana>30法力值</scaleMana>和<scaleAP>3法术强度</scaleAP>，至多至10层。在达到最大层数时，还会使英雄等级提升1级。<br><br><passive>永恒</passive><br>承受来自英雄的伤害时，回复相当于<scaleMana>10%</scaleMana>伤害值的<scaleMana>法力值</scaleMana>。<br>施放一个技能时，<healing>为自身治疗相当于25%法力消耗的生命值</healing>。</mainText>",
+      "price": 450,
+      "priceTotal": 2600,
+      "from": [
+        1026,
+        3803
+      ],
+      "to": [],
+      "categories": [
+        "Health",
+        "HealthRegen",
+        "SpellDamage",
+        "Mana",
+        "ManaRegen"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/6657.png"
+    },
+    {
+      "id": 3158,
+      "name": "明朗之靴",
+      "description": "<mainText><stats><attention>10</attention>技能急速<br><attention>45</attention>移动速度</stats><br><br><passive>艾欧尼亚的洞悉</passive><br>获得10召唤师技能急速。<br><br></mainText>",
+      "price": 350,
+      "priceTotal": 900,
+      "from": [
+        1001,
+        2022
+      ],
+      "to": [
+        3171
+      ],
+      "categories": [
+        "Boots",
+        "CooldownReduction"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/3158.png"
+    },
+    {
+      "id": 3152,
+      "name": "海克斯科技火箭腰带",
+      "description": "<mainText><stats><attention>60</attention>法术强度<br><attention>350</attention>生命值<br><attention>10</attention>技能急速</stats><br><br> <active>超音速</active><br>朝着目标方向冲刺，释放多颗魔法弹，魔法弹造成<magicDamage>魔法伤害</magicDamage>。</mainText>",
+      "price": 350,
+      "priceTotal": 2650,
+      "from": [
+        3145,
+        3067,
+        1028
+      ],
+      "to": [],
+      "categories": [
+        "Health",
+        "SpellDamage",
+        "Active",
+        "CooldownReduction",
+        "NonbootsMovement",
+        "AbilityHaste"
+      ],
+      "inStore": true,
+      "maxStacks": 1,
+      "iconUrl": "https://cdn.dtodo.cn/hextech/item-icons/3152.png"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "dataVersion": "16.23.6",
+  "shardSize": 4,
+  "shards": [
+    {
+      "id": 0,
+      "championIds": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "path": "champion-shards/0.json",
+      "url": "/api/client/v1/data/16.23.6/champion-shards/0.json",
+      "bytes": 315236,
+      "hash": "sha256-9fac4014f739909e6dac903f58e1220545822fcc9e14b258c71b52b06c12a9a1"
+    },
+    {
+      "id": 1,
+      "championIds": [
+        5,
+        6,
+        7,
+        8
+      ],
+      "path": "champion-shards/1.json",
+      "url": "/api/client/v1/data/16.23.6/champion-shards/1.json",
+      "bytes": 322071,
+      "hash": "sha256-cf8275a2d801ee8a5690513ae494d7af8ef64612ad4806c832f7e86d0b9774ca"
+    }
+  ]
+}

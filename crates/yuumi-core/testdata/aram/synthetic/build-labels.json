@@ -1,0 +1,150 @@
+{
+  "dataVersion": "0.0.0",
+  "shardId": 0,
+  "champions": {
+    "7": {
+      "builds": [
+        {
+          "patch": "0.0",
+          "queueId": 2400,
+          "role": "ALL",
+          "tier": "1",
+          "name": "AD 暴击",
+          "stats": {
+            "games": 120,
+            "wins": 63,
+            "pickRate": 0.4,
+            "winRate": 0.525
+          },
+          "startingItems": [
+            {
+              "itemIds": [
+                1083,
+                2003
+              ],
+              "games": 50,
+              "wins": 26,
+              "pickRate": 0.5,
+              "winRate": 0.52
+            }
+          ],
+          "coreItems": [
+            {
+              "items": [
+                3031
+              ],
+              "games": 90,
+              "wins": 47,
+              "pickRate": 0.9,
+              "winRate": 0.52
+            },
+            {
+              "itemIds": [
+                3072,
+                3046
+              ],
+              "games": 70,
+              "wins": 38,
+              "pickRate": 0.7,
+              "winRate": 0.54
+            }
+          ],
+          "fullItems": [],
+          "situationalItems": [
+            {
+              "itemId": 3026
+            },
+            {
+              "id": 3026
+            },
+            {
+              "id": 3156
+            },
+            {
+              "itemIds": [
+                3139,
+                3142
+              ]
+            }
+          ]
+        },
+        {
+          "role": "",
+          "tier": "",
+          "tags": [
+            "AP 爆发",
+            " 法穿 "
+          ],
+          "stats": null,
+          "startingItems": [],
+          "coreItems": [
+            {
+              "itemIds": []
+            },
+            {
+              "itemIds": [
+                3100
+              ],
+              "games": 10,
+              "wins": 5,
+              "winRate": 0.5,
+              "pickRate": 0.1
+            }
+          ],
+          "fullItems": [],
+          "situationalItems": []
+        },
+        {
+          "tags": {
+            "k1": "坦克",
+            "k2": 12
+          },
+          "startingItems": [],
+          "coreItems": [],
+          "fullItems": [],
+          "situationalItems": []
+        }
+      ],
+      "augments": [
+        {
+          "id": 5001,
+          "name": "字典缺失的强化",
+          "rarity": "prismatic",
+          "stats": {
+            "tier": null,
+            "wins": 10,
+            "games": 20,
+            "winRate": 0.6,
+            "pickRate": 0.05
+          }
+        },
+        {
+          "id": 5002,
+          "name": "数值稀有度",
+          "rarity": 1,
+          "stats": {
+            "tier": 2,
+            "wins": 22,
+            "games": 40,
+            "winRate": 0.55,
+            "pickRate": 0.1
+          }
+        },
+        {
+          "id": 0,
+          "name": "非法 ID 应被忽略"
+        },
+        {
+          "augmentId": 5003,
+          "stats": {
+            "tier": 1,
+            "wins": 18,
+            "games": 30,
+            "winRate": 0.6,
+            "pickRate": 0.2
+          }
+        }
+      ]
+    }
+  }
+}

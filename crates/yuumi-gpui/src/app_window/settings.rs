@@ -105,6 +105,22 @@ impl MainWindow {
                 }
                 self.persist_config(cx);
             }
+            SettingsAction::ToggleAramAutoOpen => {
+                self.app_config.general.aram_data_auto_open =
+                    !self.app_config.general.aram_data_auto_open;
+                self.persist_config(cx);
+            }
+            SettingsAction::SetAramHotkey(hotkey) => {
+                self.settings_view.open_aram_hotkey_mod_dropdown = false;
+                self.settings_view.open_aram_hotkey_key_dropdown = false;
+                if hotkey == self.app_config.general.aram_data_hotkey {
+                    cx.notify();
+                    return;
+                }
+                self.app_config.general.aram_data_hotkey = hotkey.clone();
+                services::aram_hotkey::update_hotkey(&hotkey);
+                self.persist_config(cx);
+            }
             SettingsAction::DetectLolPath => {
                 // 对照 Vue B01/B02/B03
                 if let Some(path) = services::detect_lol_path() {
@@ -675,6 +691,17 @@ impl MainWindow {
                     "log_level" => {
                         self.settings_view.open_log_level_dropdown =
                             !self.settings_view.open_log_level_dropdown;
+                    }
+                    // 两个热键下拉互斥展开
+                    "aram_hotkey_mod" => {
+                        self.settings_view.open_aram_hotkey_mod_dropdown =
+                            !self.settings_view.open_aram_hotkey_mod_dropdown;
+                        self.settings_view.open_aram_hotkey_key_dropdown = false;
+                    }
+                    "aram_hotkey_key" => {
+                        self.settings_view.open_aram_hotkey_key_dropdown =
+                            !self.settings_view.open_aram_hotkey_key_dropdown;
+                        self.settings_view.open_aram_hotkey_mod_dropdown = false;
                     }
                     "theme_mode" => {
                         self.settings_view.open_theme_mode_dropdown =

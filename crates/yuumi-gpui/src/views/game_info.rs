@@ -12,6 +12,7 @@
 //! - G10: 战绩卡高与独立列滚动：五列内边距 6px、间距 6px、卡高最小 44px、头像 32x32；十列内边距 4px 2px、间距 4px、卡高最小 38px、头像 29x29，双位数等级角标完整显示；每列独立纵向滚动
 //! - G11: 保留「预览对局信息」入口（空态一键加载本地快照），预览态顶部显示退出按钮
 
+use crate::components::collapse_card::action_button;
 use crate::components::icon::icon;
 use crate::components::lcu_image::{LcuImage, LcuImageShape};
 use crate::components::offline_state::render_lcu_offline_state;
@@ -80,7 +81,7 @@ impl GameInfoView {
 
     /// 渲染 10 人对局信息总看板
     #[allow(clippy::too_many_arguments)]
-    pub fn render<F1, F2, F3, F4, F5, F6>(
+    pub fn render<F1, F2, F3, F4, F5, F6, F7>(
         data: Option<&LiveGameInfo>,
         _phase: &str,
         is_loading: bool,
@@ -94,6 +95,7 @@ impl GameInfoView {
         on_player_search: F4,
         on_load_demo: F5,
         on_exit_demo: F6,
+        on_open_aram: F7,
         window_width: Pixels,
     ) -> gpui::AnyElement
     where
@@ -103,6 +105,7 @@ impl GameInfoView {
         F4: Fn(String, Option<String>, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
         F5: Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
         F6: Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
+        F7: Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
     {
         // 若当前无对局数据：未连接 / 读取中 / 等待中（均可一键预览快照数据）
         if data.is_none() {
@@ -174,6 +177,7 @@ impl GameInfoView {
                     on_player_career,
                     on_player_search,
                     on_exit_demo,
+                    on_open_aram,
                     window_width,
                 ),
                 GameInfoViewMode::AllMatches => Self::render_all_matches_view(
@@ -187,6 +191,7 @@ impl GameInfoView {
                     on_change_tab,
                     on_player_search,
                     on_exit_demo,
+                    on_open_aram,
                 ),
             })
             .into_any_element()
@@ -194,7 +199,7 @@ impl GameInfoView {
 
     /// 模式 1：按队伍模式 (左侧 250px 双页签+玩家详情大卡片纵排 + 右侧工具栏与 5 列竖向战绩流)
     #[allow(clippy::too_many_arguments)]
-    fn render_by_team_view<F1, F2, F3, F4, F6>(
+    fn render_by_team_view<F1, F2, F3, F4, F6, F7>(
         info: &LiveGameInfo,
         ally_team: &[GameInfoPlayer],
         enemy_team: &[GameInfoPlayer],
@@ -207,6 +212,7 @@ impl GameInfoView {
         on_player_career: F3,
         on_player_search: F4,
         on_exit_demo: F6,
+        on_open_aram: F7,
         window_width: Pixels,
     ) -> gpui::AnyElement
     where
@@ -215,6 +221,7 @@ impl GameInfoView {
         F3: Fn(Option<(String, String)>, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
         F4: Fn(String, Option<String>, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
         F6: Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
+        F7: Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
     {
         let is_ally_tab = active_tab == GameInfoTeamTab::Ally;
         let current_team = if is_ally_tab { ally_team } else { enemy_team };
@@ -414,6 +421,7 @@ impl GameInfoView {
                 on_change_mode,
                 on_change_tab,
                 on_exit_demo,
+                on_open_aram,
             ))
             // 五等宽战绩列：各自独立滚动 (G03, G10)；不足 5 人时按 5 人分配每列宽度，窄窗口支持横向滚动
             .child(
@@ -471,7 +479,7 @@ impl GameInfoView {
 
     /// 模式 2：全部战绩模式 (全屏单面板，顶部工具条 + 10 等宽列横排，左 5 友方，右 5 敌方)
     #[allow(clippy::too_many_arguments)]
-    fn render_all_matches_view<F1, F2, F4, F6>(
+    fn render_all_matches_view<F1, F2, F4, F6, F7>(
         info: &LiveGameInfo,
         ally_team: &[GameInfoPlayer],
         enemy_team: &[GameInfoPlayer],
@@ -482,12 +490,14 @@ impl GameInfoView {
         on_change_tab: F2,
         on_player_search: F4,
         on_exit_demo: F6,
+        on_open_aram: F7,
     ) -> gpui::AnyElement
     where
         F1: Fn(GameInfoViewMode, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
         F2: Fn(GameInfoTeamTab, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
         F4: Fn(String, Option<String>, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
         F6: Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
+        F7: Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
     {
         let ally_accent = if user_is_red {
             Theme::RED_SIDE_ACCENT()
@@ -526,6 +536,7 @@ impl GameInfoView {
                 on_change_mode,
                 on_change_tab,
                 on_exit_demo,
+                on_open_aram,
             ))
             // 战绩列横排：十列紧凑模式走 compact 分支 (G04, G07, G10)；每队默认按 5 人分配列宽，保底列宽 95px
             // （950px 低于默认 1200px 窗口可用宽度，避免第 10 列右侧在默认窗口下被横向裁剪）
@@ -603,7 +614,7 @@ impl GameInfoView {
 
     /// 顶部工具栏 (G05, G11)
     #[allow(clippy::too_many_arguments)]
-    fn render_toolbar<F1, F2, F3>(
+    fn render_toolbar<F1, F2, F3, F4>(
         info: &LiveGameInfo,
         ally_team: &[GameInfoPlayer],
         enemy_team: &[GameInfoPlayer],
@@ -614,11 +625,13 @@ impl GameInfoView {
         on_change_mode: F1,
         on_change_tab: F2,
         on_exit_demo: F3,
+        on_open_aram: F4,
     ) -> gpui::AnyElement
     where
         F1: Fn(GameInfoViewMode, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
         F2: Fn(GameInfoTeamTab, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
         F3: Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
+        F4: Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static + Clone,
     {
         let ally_is_red = user_is_red;
         let enemy_is_red = !user_is_red;
@@ -735,6 +748,7 @@ impl GameInfoView {
                             None,
                         ))
                         .children(make_demo_badge())
+                        .child(action_button("海克斯出装", false, on_open_aram.clone()))
                         .child(render_view_segmented_control(view_mode, on_change_mode)),
                 )
                 .into_any_element();
@@ -818,6 +832,7 @@ impl GameInfoView {
                     .items_center()
                     .gap(px(8.0))
                     .children(make_demo_badge())
+                    .child(action_button("海克斯出装", false, on_open_aram))
                     .child(render_view_segmented_control(view_mode, on_change_mode)),
             )
             .into_any_element()
@@ -2897,5 +2912,69 @@ fn format_month_day(timestamp: u64) -> String {
         local.format("%m/%d").to_string()
     } else {
         "近期".to_string()
+    }
+}
+
+#[cfg(test)]
+mod render_tests {
+    // 精确导入：本文件顶层 `use gpui::*` 会经 super::* 把 gpui::test 属性宏带进作用域、
+    // 遮蔽标准 #[test]（见 theme.rs 先例），测试模块不能 use super::*
+    use super::{GameInfoTeamTab, GameInfoView, GameInfoViewMode};
+    use gpui::{
+        point, px, size, App, AppContext, Context, IntoElement, MouseDownEvent, Render,
+        TestAppContext, Window,
+    };
+    use yuumi_core::parsers::game_info::LiveGameInfo;
+
+    /// 承载一次 `GameInfoView::render` 结果的壳视图：交互监听绘制时需要一个「当前渲染的视图」
+    struct BoardView {
+        info: LiveGameInfo,
+        mode: GameInfoViewMode,
+    }
+
+    impl Render for BoardView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            GameInfoView::render(
+                Some(&self.info),
+                "InProgress",
+                false,
+                true,
+                self.mode,
+                GameInfoTeamTab::Ally,
+                false,
+                |_: GameInfoViewMode, _: &mut Window, _: &mut App| {},
+                |_: GameInfoTeamTab, _: &mut Window, _: &mut App| {},
+                |_: Option<(String, String)>, _: &mut Window, _: &mut App| {},
+                |_: String, _: Option<String>, _: &mut Window, _: &mut App| {},
+                |_: &MouseDownEvent, _: &mut Window, _: &mut App| {},
+                |_: &MouseDownEvent, _: &mut Window, _: &mut App| {},
+                |_: &MouseDownEvent, _: &mut Window, _: &mut App| {},
+                px(1100.0),
+            )
+        }
+    }
+
+    /// 两种视图模式 × 敌方已公开 / 未公开，覆盖工具栏的两种布局（均含「海克斯出装」入口）
+    #[gpui::test]
+    fn renders_toolbar_in_both_view_modes(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        let demo = LiveGameInfo::create_demo();
+        let unrevealed = LiveGameInfo {
+            red_team: Vec::new(),
+            ..demo.clone()
+        };
+        for (mode, info) in [
+            (GameInfoViewMode::AllMatches, demo.clone()),
+            (GameInfoViewMode::ByTeam, demo),
+            (GameInfoViewMode::AllMatches, unrevealed.clone()),
+            (GameInfoViewMode::ByTeam, unrevealed),
+        ] {
+            let board = cx.update(|_, cx| cx.new(|_| BoardView { info, mode }));
+            cx.draw(
+                point(px(0.0), px(0.0)),
+                size(px(1100.0), px(800.0)),
+                |_, _| board.clone(),
+            );
+        }
     }
 }

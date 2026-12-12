@@ -85,6 +85,7 @@ impl MainWindow {
         let view_search_cb = view_entity.clone();
         let view_load_demo = view_entity.clone();
         let view_exit_demo = view_entity.clone();
+        let view_open_aram = view_entity.clone();
         let game_info_filter = self.app_config.functions.game_info_filter;
         el.overflow_hidden().h_full().child(GameInfoView::render(
             self.game_info.as_deref(),
@@ -134,6 +135,11 @@ impl MainWindow {
             move |_event, _window, app| {
                 view_exit_demo.update(app, |this, cx| {
                     this.exit_game_info_demo(cx);
+                });
+            },
+            move |_event, _window, app| {
+                view_open_aram.update(app, |this, cx| {
+                    this.open_aram_window_for_current_game(cx);
                 });
             },
             px(self.content_area_width(window)),

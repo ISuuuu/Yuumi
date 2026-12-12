@@ -1,5 +1,7 @@
-// 主窗生命周期接线：LCU 领域事件分派、配置同步、独立窗口（板凳席 / OP.GG）生命周期。
+// 主窗生命周期接线：LCU 领域事件分派、配置同步、独立窗口（板凳席 / OP.GG / 海克斯推荐）生命周期。
 use super::*;
+use crate::aram_data::{docked_rect, ScreenRect};
+use windows::Win32::Foundation::RECT;
 
 impl MainWindow {
     pub(super) fn handle_live_event(&mut self, event: LiveLcuEvent, cx: &mut Context<Self>) {
@@ -108,6 +110,9 @@ impl MainWindow {
                     self.cloud_match_played = false;
                     self.game_info_loading = false;
                     self.close_bench_overlay(cx);
+                    // 客户端断开：海克斯推荐窗口的本局弹出状态复位
+                    self.aram_opened_for_match = false;
+                    self.aram_last_champion = 0;
                     // 客户端断开：收起工具箱所有卡片
                     self.tools_view.open_cards.clear();
                     // 客户端断开连接时自动返回首页（对照 Vue 行为）
@@ -433,6 +438,8 @@ impl MainWindow {
                         );
                     }
                 }
+                // 海克斯大乱斗推荐窗口：进入时自动弹出一次；离开选人 / 对局阶段时复位
+                self.sync_aram_auto_open(cx);
                 cx.notify();
             }
             LiveLcuEvent::GameInfoLoading => {
@@ -471,6 +478,8 @@ impl MainWindow {
                 self.game_info = Some(info);
                 self.game_info_loading = false;
                 self.try_record_encounters(cx);
+                // 对局中启动时英雄信息晚于阶段到达：数据就绪后再判定一次自动弹出
+                self.sync_aram_auto_open(cx);
                 cx.notify();
             }
             LiveLcuEvent::ChampSelectUpdated(session) => {
@@ -480,6 +489,7 @@ impl MainWindow {
                     self.bench_session = None;
                 }
                 self.sync_bench_overlay(cx);
+                self.sync_aram_auto_open(cx);
                 cx.notify();
             }
             LiveLcuEvent::LootActionProgress(progress) => {
@@ -722,6 +732,205 @@ impl MainWindow {
         }
     }
 
+    // ─── 海克斯与出装推荐窗口 ───
+
+    /// 当前是否处于海克斯大乱斗（队列 2400）的选人 / 对局阶段（演示数据不算）
+    fn in_aram_match(&self) -> bool {
+        match self.current_phase.as_str() {
+            "ChampSelect" => self
+                .bench_session
+                .as_ref()
+                .is_some_and(|session| session.queue_id == 2400),
+            "GameStart" | "InProgress" => self
+                .game_info
+                .as_ref()
+                .is_some_and(|info| !info.is_demo && info.queue_id == 2400),
+            _ => false,
+        }
+    }
+
+    /// 选人 / 对局期间本人的英雄 ID（未确定为 0）：选人阶段取选人会话，开局后按本人 PUUID 取对局信息
+    fn aram_my_champion(&self) -> i32 {
+        if self.current_phase == "ChampSelect" {
+            return self
+                .bench_session
+                .as_ref()
+                .map(ChampSelectSession::local_champion_id)
+                .unwrap_or(0);
+        }
+        let Some(info) = self.game_info.as_ref() else {
+            return 0;
+        };
+        // 选人阶段留下的快照可能落后于最后一次换牌：开局后重新拉取的对局数据到位前不据此联动
+        if info.phase == "ChampSelect" {
+            return 0;
+        }
+        let Some(puuid) = self
+            .own_summoner
+            .as_ref()
+            .map(|summoner| summoner.puuid.as_str())
+        else {
+            return 0;
+        };
+        info.players()
+            .find(|player| player.puuid == puuid)
+            .map(|player| player.champion_id)
+            .unwrap_or(0)
+    }
+
+    /// 对照 YuumiX `AramDataAutoOpenCoordinator`：进入海克斯大乱斗后每局自动弹出一次推荐窗口，
+    /// 选人换英雄时联动跳转；关闭「主动弹出」时只在窗口已打开的情况下联动。
+    fn sync_aram_auto_open(&mut self, cx: &mut Context<Self>) {
+        if !self.in_aram_match() {
+            self.aram_opened_for_match = false;
+            self.aram_last_champion = 0;
+            return;
+        }
+        let my_champion = self.aram_my_champion();
+        let auto_open = self.app_config.general.aram_data_auto_open;
+        if !self.aram_opened_for_match {
+            self.aram_opened_for_match = true;
+            if my_champion > 0 {
+                self.aram_last_champion = my_champion;
+            }
+            if auto_open {
+                log::info!(
+                    "[AramData] 海克斯大乱斗自动弹出窗口 phase={}, champId={}",
+                    self.current_phase,
+                    my_champion
+                );
+                self.open_aram_window((my_champion > 0).then_some(my_champion), false, cx);
+            } else if my_champion > 0 {
+                self.notify_aram_champion_if_open(my_champion, cx);
+            }
+        } else if my_champion > 0 && my_champion != self.aram_last_champion {
+            self.aram_last_champion = my_champion;
+            if auto_open {
+                log::info!("[AramData] 海克斯大乱斗选人联动跳转 champId={my_champion}");
+                self.open_aram_window(Some(my_champion), false, cx);
+            } else {
+                self.notify_aram_champion_if_open(my_champion, cx);
+            }
+        }
+    }
+
+    /// 打开或显示海克斯推荐窗口，贴靠主窗右侧并保持同高；已存在（含被热键隐藏）时复用。
+    /// 全程不激活窗口，避免对局中抢走游戏焦点；`force_topmost` 对应热键呼出，恢复置顶。
+    pub(super) fn open_aram_window(
+        &mut self,
+        champion_id: Option<i32>,
+        force_topmost: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(handle) = self.aram_window.take() {
+            let shown = handle.update(cx, |view, window, cx| {
+                if force_topmost {
+                    view.restore_always_on_top(window, cx);
+                }
+                if let Some(champion_id) = champion_id {
+                    view.show_champion(champion_id, cx);
+                }
+                dock_and_show_aram_window(window, view.always_on_top());
+            });
+            if shown.is_ok() {
+                self.aram_window = Some(handle);
+                return;
+            }
+            log::warn!("[AramData] 推荐窗口句柄已失效，重新创建");
+        }
+
+        let proxy = self.opgg_proxy();
+        let api_url = self.app_config.general.aram_data_api_url.clone();
+        log::info!("[AramData] 创建海克斯推荐窗口 champId={champion_id:?}");
+        let window_options = WindowOptions {
+            // 位置与尺寸由下方 Win32 按贴靠规则摆放，不交给 GPUI 的初始摆放
+            window_bounds: None,
+            // 无系统装饰，仅保留标题供任务栏显示
+            titlebar: Some(TitlebarOptions {
+                title: Some(ARAM_WINDOW_TITLE.into()),
+                appears_transparent: true,
+                traffic_light_position: None,
+            }),
+            kind: WindowKind::Normal,
+            // GPUI 在 Windows 上不消费 focus 选项，直接创建会激活窗口抢走焦点：
+            // 先隐藏创建，随后由 Win32 不激活地显示
+            show: false,
+            focus: false,
+            is_movable: true,
+            // 宽度锁定 440、高度跟随主窗，不开放拉伸
+            is_resizable: false,
+            ..Default::default()
+        };
+
+        match cx.open_window(window_options, move |window, cx| {
+            if let Ok(hwnd) = platform::native_window_handle(window) {
+                platform::set_window_topmost(hwnd, true);
+                platform::set_window_rounded_corners(hwnd);
+            }
+            dock_and_show_aram_window(window, true);
+            cx.new(move |cx| AramDataWindow::new(api_url, proxy, champion_id, cx))
+        }) {
+            Ok(handle) => self.aram_window = Some(handle),
+            Err(err) => log::error!("[AramData] 创建推荐窗口失败: {}", err),
+        }
+    }
+
+    /// 对局信息页「海克斯出装」入口：按本人当前英雄打开推荐窗口
+    pub(super) fn open_aram_window_for_current_game(&mut self, cx: &mut Context<Self>) {
+        let champion_id = self.aram_my_champion();
+        self.open_aram_window((champion_id > 0).then_some(champion_id), false, cx);
+    }
+
+    /// 推荐窗口已打开时静默切换到指定英雄，不主动弹出
+    fn notify_aram_champion_if_open(&mut self, champion_id: i32, cx: &mut Context<Self>) {
+        if let Some(handle) = self.aram_window.take() {
+            if handle
+                .update(cx, |view, _window, cx| view.show_champion(champion_id, cx))
+                .is_ok()
+            {
+                self.aram_window = Some(handle);
+            } else {
+                log::warn!("[AramData] 推荐窗口已关闭，选人联动跳过");
+            }
+        }
+    }
+
+    /// 热键切换显隐（对照 YuumiX `ToggleHoldPreview`）：已显示则隐藏（保留实例，下次秒开）；
+    /// 未显示或已关闭则带本人英雄置顶呼出。
+    pub(super) fn toggle_aram_window(&mut self, cx: &mut Context<Self>) {
+        let champion_id = self.aram_my_champion();
+        let champion_id = (champion_id > 0).then_some(champion_id);
+        if let Some(handle) = self.aram_window.take() {
+            let visible = handle.update(cx, |_view, window, _cx| {
+                platform::native_window_handle(window).map(platform::is_window_visible)
+            });
+            match visible {
+                Ok(Ok(true)) => {
+                    let _ = handle.update(cx, |_view, window, _cx| {
+                        if let Ok(hwnd) = platform::native_window_handle(window) {
+                            platform::hide_window(hwnd);
+                        }
+                    });
+                    self.aram_window = Some(handle);
+                }
+                Ok(_) => {
+                    self.aram_window = Some(handle);
+                    self.open_aram_window(champion_id, true, cx);
+                }
+                Err(_) => self.open_aram_window(champion_id, true, cx),
+            }
+            return;
+        }
+        self.open_aram_window(champion_id, true, cx);
+    }
+
+    /// 关闭并销毁海克斯推荐窗口
+    pub(super) fn close_aram_window(&mut self, cx: &mut Context<Self>) {
+        if let Some(handle) = self.aram_window.take() {
+            let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+        }
+    }
+
     /// 首屏进详情用的英雄：按自动选人配置依次检查通用与五个分路
     pub(super) fn initial_opgg_champion(&self) -> Option<i32> {
         let functions = &self.app_config.functions;
@@ -941,6 +1150,7 @@ impl MainWindow {
         log::info!("[MainWindow] 用户触发显式退出，释放资源并退出应用");
         self.close_bench_overlay(cx);
         self.close_opgg_window(cx);
+        self.close_aram_window(cx);
         cx.quit();
     }
 
@@ -968,6 +1178,8 @@ impl MainWindow {
         services::logging::set_level(self.app_config.general.log_level);
         self.apply_theme();
         self.apply_language();
+        // 海克斯数据源请求随代理配置即时生效（客户端按代理变化惰性重建）
+        yuumi_core::aram_data::AramDataClient::global().set_proxy(self.opgg_proxy());
 
         self.live_service
             .update_auto_match_cfg(self.automation.auto_match.clone());
@@ -1218,4 +1430,40 @@ pub(super) fn opgg_window_bounds(cx: &App, anchor: Option<Bounds<Pixels>>) -> Wi
         },
         size: Size { width, height },
     })
+}
+
+/// 按贴靠规则摆放推荐窗口的可见区域并显示，全程不激活。
+/// 矩形取自 Win32 的主窗可见区域与显示器工作区（物理像素），规则见 `aram_data::docked_rect`。
+fn dock_and_show_aram_window(window: &gpui::Window, topmost: bool) {
+    let Ok(hwnd) = platform::native_window_handle(window) else {
+        log::warn!("[AramData] 未找到推荐窗口 HWND，跳过贴靠");
+        return;
+    };
+    let to_rect = |rect: RECT| ScreenRect {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    };
+    // 工作区查询失败时按 1080p 主屏估算
+    let work = platform::main_monitor_work_area()
+        .map(to_rect)
+        .unwrap_or(ScreenRect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        });
+    let main = platform::main_window_visible_rect().map(to_rect);
+    let dock = docked_rect(window.scale_factor(), work, main);
+    log::info!(
+        "[AramData] 推荐窗口贴靠 pos=({}, {}) size={}x{} topmost={}",
+        dock.x,
+        dock.y,
+        dock.width,
+        dock.height,
+        topmost
+    );
+    platform::set_window_bounds(hwnd, dock.x, dock.y, dock.width, dock.height, Some(topmost));
+    platform::show_window_no_activate(hwnd);
 }

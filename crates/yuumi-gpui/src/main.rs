@@ -8,6 +8,7 @@ use gpui::{px, Application, Size, TitlebarOptions, WindowOptions};
 
 mod agent_settings_view;
 mod app_window;
+mod aram_data;
 mod asset_loader;
 mod assets;
 mod bench_overlay;

@@ -65,7 +65,7 @@ GPUI 原生 Rust 桌面应用（`crates/yuumi-core` + `crates/yuumi-gpui`），�
     - 暴露纯 Rust 异步函数与数据类型，对外提供强类型领域事件与状态管道。
 - **`crates/yuumi-gpui`（原生桌面客户端）**:
     - 基于 Zed GPUI 实体组件模式（Entity / View）驱动界面。
-    - 拥有主窗口 (`MainWindow`) 及独立悬浮/弹窗 (`BenchOverlayView`、`OpggWindow`)。
+    - 拥有主窗口 (`MainWindow`) 及独立悬浮/弹窗 (`BenchOverlayView`、`OpggWindow`、`AramDataWindow`)。
     - 依赖 `yuumi-core`，通过 `LiveLcuService` 编排中心订阅领域事件并拉取数据，在 UI 线程精准高效重绘。
 
 ### GPUI 渲染与 Tokio 异步隔离规范
@@ -99,6 +99,8 @@ GPUI 原生 Rust 桌面应用（`crates/yuumi-core` + `crates/yuumi-gpui`），�
 
 - 所有与外部交互的数据模型严格实现 `serde::Serialize` 和 `serde::Deserialize`，合理使用 camelCase / PascalCase 别名与 Default 兜底。
 - 生产代码严禁随意 `unwrap()` 或 `panic!`，统一通过 `Result<T, ...>` 传播，内部异常记录详细日志（`log::error!`），面向用户的错误通过 `Toast` 浮层友好呈现。
+- GPUI 的 `hover` / `tooltip` / `on_hover` / `on_drag` 在同一元素上只能设置一次，重复设置要到渲染时才断言（`hover style already set`，仅 debug 构建触发）。封装的可点击组件不预设 hover 样式，统一由调用方设置。
+- 新增或改动视图时补一个渲染冒烟测试：`yuumi-gpui` 通过 dev-dependency 启用了 gpui 的 `test-support`，用 `#[gpui::test]` + `cx.draw(..., |_, _| view_entity.clone())` 把各状态画一遍，写法见 `aram_data/render_tests.rs`。视图实体要直接作为元素画（GPUI 靠它登记「当前渲染的视图」），不要在 `draw` 里手动调 `render`；这类测试所在模块须精确导入（同 `#[test]` 遮蔽问题）。
 
 ## 技术栈
 
@@ -164,6 +166,7 @@ Yuumi/
 │   │   │   ├── opgg.rs                # OP.GG API 客户端、数据解析与内存缓存
 │   │   │   ├── update.rs              # 自动更新校验（minisign）、GitHub Release 检索与便携版替换 helper
 │   │   │   ├── upload.rs              # 对局上传队列（去重/落盘 .tmp 暂存/重试）
+│   │   │   ├── aram_data.rs           # 海克斯大乱斗数据客户端（清单/按版本同步/本地缓存指针/分片按需补拉）
 │   │   │   ├── signalr.rs             # SignalR Hub 远程反代
 │   │   │   ├── lcu/
 │   │   │   │   ├── mod.rs
@@ -226,8 +229,10 @@ Yuumi/
 │           │   └── settings.rs        # 设置页（个性化/路径/代理/截图/云端/更新/关于）
 │           ├── components/            # 通用 UI 基础组件（titlebar/sidebar/card/dropdown/switch/toast/lcu_image 等）
 │           ├── opgg/                  # OP.GG 独立窗口（OpggWindow）与梯度榜/出装/符文/技能组件
+│           ├── aram_data/             # 海克斯与出装推荐独立窗口（AramDataWindow）：英雄榜与海克斯/出装详情
 │           ├── services/              # 应用后台服务集成
 │           │   ├── live_lcu.rs        # 中心实时服务（LCU 连接生命周期、WebSocket 分发、防抖拉取与事件广播）
+│           │   ├── aram_hotkey.rs     # 海克斯推荐窗口全局显隐热键（GetAsyncKeyState 轮询）
 │           │   ├── agent_runtime.rs   # Agent 事件执行与后台任务桥接
 │           │   ├── cloud_tasks.rs     # 对局上传触发与 SignalR Hub 任务管理
 │           │   ├── screenshot.rs      # 游戏内多杀事件监听与自动截图（xcap）
@@ -286,6 +291,8 @@ ws.rs → LCU WebSocket 事件（带取消机制：新连接自动终止旧循�
 - **独立窗口**:
     - **大乱斗板凳席悬浮窗 (`BenchOverlayView`)**: 独立置顶半透明无边框小窗，支持自由拖拽并记忆坐标、15 秒摇号保护期倒计时、快速交换与自动摇号换回，支持用户手动关闭防重复弹出。
     - **OP.GG 独立窗口 (`OpggWindow`)**: 跟随主窗所在屏幕定位，提供英雄梯度榜、分路对位出装、符文与技能加点参考。
+    - **海克斯与出装推荐窗口 (`AramDataWindow`)**: 贴靠主窗右侧（宽 440、与主窗同高）的独立置顶窗口，进入海克斯大乱斗（队列 2400）时自动弹出，展示英雄梯队榜与海克斯强化 / 推荐出装；全局热键（默认 `Alt+X`）显隐，选人换英雄自动跳转。
+    - **不抢焦点的子窗口**: vendored GPUI 在 Windows 上不消费 `WindowOptions.focus`，直接创建会激活窗口；需要不激活的窗口（如海克斯推荐窗）以 `show: false` 创建，再经 `platform::show_window_no_activate` / `set_window_bounds` 显示与摆放。
 - **系统托盘 (`TrayManager`)**:
     - 完整托盘菜单（主页/生涯/战绩查询/对局信息/TFT/工具/设置/退出），支持关闭到托盘、左键单击切换显示主窗口。
 - **主题与渲染性能**:
@@ -306,6 +313,7 @@ ws.rs → LCU WebSocket 事件（带取消机制：新连接自动终止旧循�
 | 云顶之弈 (TFT)   | `parsers/tft.rs`                                       | `views/tft.rs`, `app_window/tft.rs`                                   | 段位与战绩、CDragon 资源字典、海克斯强化、OP.GG 热门阵容      |
 | 战利品管理       | `parsers/{loot,loot_actions}`                          | `views/career.rs`（战利品弹窗）, `app_window/career.rs`               | 库存查询、精粹统计、智能批量开箱/分解/重铸/解锁               |
 | 实用工具与 OP.GG | `lcu/write.rs`, `opgg.rs`                              | `views/tools.rs`, `opgg/*`, `services/{friend_cleaner,spectate,...}`  | 好友清理、5v5 自定义房间、符文/装备应用、直接观战、OP.GG 窗口 |
+| 海克斯与出装推荐 | `aram_data.rs`                                         | `aram_data/*`, `services/aram_hotkey.rs`, `app_window/lifecycle.rs`     | 按版本同步数据、英雄榜与海克斯/出装详情、自动弹出与全局热键 |
 | 自动化与截图     | `agents/*`, `upload.rs`, `signalr.rs`                  | `services/{agent_runtime,cloud_tasks,screenshot}`                     | Auto BP/Match、对局上传队列、SignalR 反代、多杀自动截图       |
 | 配置与更新       | `config.rs`, `runtime.rs`, `update.rs`                 | `views/settings.rs`, `services/logging.rs`, `app_window/f_updates.rs` | 配置持久化、便携模式检测、minisign 验签自动更新、日志轮转     |
 

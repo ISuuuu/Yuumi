@@ -49,6 +49,11 @@ pub struct GeneralConfig {
     pub signalr_user_id: String,
 
     pub upload_api_url: String,
+
+    pub aram_data_api_url: String,
+    pub aram_data_hotkey: String,
+    /// 进入海克斯大乱斗选人/对局时是否自动弹出右侧推荐窗口，默认启用
+    pub aram_data_auto_open: bool,
 }
 
 impl Default for GeneralConfig {
@@ -67,6 +72,9 @@ impl Default for GeneralConfig {
             signalr_server_url: String::new(),
             signalr_user_id: String::new(),
             upload_api_url: String::new(),
+            aram_data_api_url: crate::aram_data::DEFAULT_ARAM_DATA_API_URL.into(),
+            aram_data_hotkey: "Alt+X".into(),
+            aram_data_auto_open: true,
         }
     }
 }
@@ -559,6 +567,30 @@ mod tests {
         restored.sync_automation_settings(&settings);
         assert_eq!(restored.functions.auto_play_again_delay, 9);
         assert!(restored.functions.auto_trade);
+    }
+
+    /// 海克斯大乱斗 3 项配置：旧配置缺字段时取默认值，字段名与 YuumiX 的 PascalCase 保持一致
+    #[test]
+    fn aram_data_fields_default_and_serialize_in_pascal_case() {
+        let legacy: AppConfig = serde_json::from_str(r#"{"Version":3,"General":{"LogLevel":1}}"#)
+            .expect("缺少海克斯字段的旧配置应可解析");
+        assert_eq!(
+            legacy.general.aram_data_api_url,
+            crate::aram_data::DEFAULT_ARAM_DATA_API_URL
+        );
+        assert_eq!(legacy.general.aram_data_hotkey, "Alt+X");
+        assert!(legacy.general.aram_data_auto_open);
+
+        let mut cfg = AppConfig::default();
+        cfg.general.aram_data_hotkey = "Ctrl+Shift+H".into();
+        cfg.general.aram_data_auto_open = false;
+        let json = serde_json::to_value(&cfg).expect("配置应可序列化");
+        assert_eq!(
+            json["General"]["AramDataApiUrl"],
+            crate::aram_data::DEFAULT_ARAM_DATA_API_URL
+        );
+        assert_eq!(json["General"]["AramDataHotkey"], "Ctrl+Shift+H");
+        assert_eq!(json["General"]["AramDataAutoOpen"], false);
     }
 
     fn temp_test_dir(name: &str) -> PathBuf {

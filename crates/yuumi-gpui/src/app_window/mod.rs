@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::aram_data::{AramDataWindow, ARAM_WINDOW_TITLE};
 use crate::asset_loader;
 use crate::bench_overlay::{load_saved_origin, BenchOverlayView};
 use crate::components;
@@ -185,6 +186,12 @@ pub struct MainWindow {
     notice_dismiss_epoch: u64,
     /// OP.GG 独立窗口句柄（存在即复用并聚焦）
     opgg_window: Option<WindowHandle<OpggWindow>>,
+    /// 海克斯与出装推荐窗口句柄（存在即复用；被热键隐藏时句柄仍然有效）
+    aram_window: Option<WindowHandle<AramDataWindow>>,
+    /// 本局是否已为海克斯大乱斗弹出过推荐窗口（离开选人 / 对局阶段后复位）
+    aram_opened_for_match: bool,
+    /// 本局最近一次联动到推荐窗口的英雄 ID
+    aram_last_champion: i32,
     mica_active: bool,
     /// 窗口级 Toast 队列（对照 Vue NMessageProvider，全部业务反馈的统一出口）
     toast_stack: Entity<ToastStack>,
@@ -411,6 +418,26 @@ impl MainWindow {
         })
         .detach();
 
+        // 海克斯与出装推荐：启动全局显隐热键监听并后台检查数据版本；
+        // 监听线程只置位标记，窗口开关在 GPUI 前台任务里消费
+        services::aram_hotkey::start(&app_config.general.aram_data_hotkey);
+        yuumi_core::aram_data::spawn_startup_sync(&app_config.general.aram_data_api_url);
+        cx.spawn(async move |entity, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(35))
+                .await;
+            if !services::aram_hotkey::take_toggle_requested() {
+                continue;
+            }
+            if entity
+                .update(cx, |this, cx| this.toggle_aram_window(cx))
+                .is_err()
+            {
+                break;
+            }
+        })
+        .detach();
+
         // [P2-1] 路人集 SQLite 后台打开（建库/迁移/首查全部离开 UI 主线程）
         cx.spawn(async move |entity, cx| {
             let _ = entity.update(cx, |this, cx| this.init_saved_players_storage(cx));
@@ -470,6 +497,9 @@ impl MainWindow {
             notice_error: false,
             notice_dismiss_epoch: 0,
             opgg_window: None,
+            aram_window: None,
+            aram_opened_for_match: false,
+            aram_last_champion: 0,
             mica_active: false,
             toast_stack,
             current_game_cache: None,

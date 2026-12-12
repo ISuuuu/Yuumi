@@ -1,4 +1,5 @@
 pub mod agents;
+pub mod aram_data;
 pub mod config;
 pub mod gameflow;
 pub mod lcu;

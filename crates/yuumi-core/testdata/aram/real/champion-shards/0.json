@@ -1,0 +1,1028 @@
+{
+  "dataVersion": "16.23.6",
+  "shardId": 0,
+  "champions": {
+    "1": {
+      "champion": {
+        "id": 1,
+        "alias": "Annie",
+        "name": "安妮",
+        "title": "黑暗之女",
+        "roles": [
+          "mage",
+          "support"
+        ],
+        "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/1.png",
+        "stats": {
+          "tier": 5,
+          "wins": null,
+          "games": null,
+          "winRate": 0.4995,
+          "pickRate": 0.022,
+          "gamePatch": "16.23",
+          "date": "2026-12-01",
+          "source": "tencent",
+          "region": "CN"
+        }
+      },
+      "augments": [
+        {
+          "id": 1002,
+          "name": "尖端发明家",
+          "rarity": 1,
+          "rarityName": "gold",
+          "rarityDisplayName": "黄金",
+          "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/apexinventor_large.png",
+          "stats": {
+            "tier": 3,
+            "wins": 462,
+            "games": 987,
+            "winRate": 0.4681,
+            "pickRate": 0.0108,
+            "source": "tencent",
+            "region": "CN",
+            "winRateSource": "aramgg-client-upload",
+            "winRateRegion": "WORLD",
+            "winRateMinimumGames": 255,
+            "winRateGamePatch": "16.23",
+            "winRateDate": "2026-12-08",
+            "gamePatch": "16.23",
+            "date": "2026-12-01",
+            "rank": 85,
+            "total": 115
+          }
+        },
+        {
+          "id": 1004,
+          "name": "回归基本功",
+          "rarity": 2,
+          "rarityName": "prismatic",
+          "rarityDisplayName": "棱彩",
+          "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/backtobasics_large.png",
+          "stats": {
+            "tier": 4,
+            "wins": 133,
+            "games": 304,
+            "winRate": 0.4375,
+            "pickRate": 0.0025,
+            "source": "tencent",
+            "region": "CN",
+            "winRateSource": "aramgg-client-upload",
+            "winRateRegion": "WORLD",
+            "winRateMinimumGames": 255,
+            "winRateGamePatch": "16.23",
+            "winRateDate": "2026-12-08",
+            "gamePatch": "16.23",
+            "date": "2026-12-01",
+            "rank": 112,
+            "total": 115
+          }
+        },
+        {
+          "id": 1011,
+          "name": "你摸不到",
+          "rarity": 2,
+          "rarityName": "prismatic",
+          "rarityDisplayName": "棱彩",
+          "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/canttouchthis_large.png",
+          "stats": {
+            "tier": 3,
+            "wins": 725,
+            "games": 1497,
+            "winRate": 0.4843,
+            "pickRate": 0.0139,
+            "source": "tencent",
+            "region": "CN",
+            "winRateSource": "aramgg-client-upload",
+            "winRateRegion": "WORLD",
+            "winRateMinimumGames": 255,
+            "winRateGamePatch": "16.23",
+            "winRateDate": "2026-12-08",
+            "gamePatch": "16.23",
+            "date": "2026-12-01",
+            "rank": 82,
+            "total": 115
+          }
+        },
+        {
+          "id": 1018,
+          "name": "巨像的勇气",
+          "rarity": 2,
+          "rarityName": "prismatic",
+          "rarityDisplayName": "棱彩",
+          "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/courageofthecolossus_large.png",
+          "stats": {
+            "tier": 4,
+            "wins": 349,
+            "games": 725,
+            "winRate": 0.4814,
+            "pickRate": 0.0063,
+            "source": "tencent",
+            "region": "CN",
+            "winRateSource": "aramgg-client-upload",
+            "winRateRegion": "WORLD",
+            "winRateMinimumGames": 255,
+            "winRateGamePatch": "16.23",
+            "winRateDate": "2026-12-08",
+            "gamePatch": "16.23",
+            "date": "2026-12-01",
+            "rank": 100,
+            "total": 115
+          }
+        },
+        {
+          "id": 1028,
+          "name": "侵蚀",
+          "rarity": 0,
+          "rarityName": "silver",
+          "rarityDisplayName": "白银",
+          "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/erosion_large.png",
+          "stats": {
+            "tier": 1,
+            "wins": 1173,
+            "games": 2220,
+            "winRate": 0.5284,
+            "pickRate": 0.0222,
+            "source": "tencent",
+            "region": "CN",
+            "winRateSource": "aramgg-client-upload",
+            "winRateRegion": "WORLD",
+            "winRateMinimumGames": 255,
+            "winRateGamePatch": "16.23",
+            "winRateDate": "2026-12-08",
+            "gamePatch": "16.23",
+            "date": "2026-12-01",
+            "rank": 31,
+            "total": 115
+          }
+        },
+        {
+          "id": 1029,
+          "name": "虚幻武器",
+          "rarity": 1,
+          "rarityName": "gold",
+          "rarityDisplayName": "黄金",
+          "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/etherealweapon_large.png",
+          "stats": {
+            "tier": 3,
+            "wins": 1153,
+            "games": 2601,
+            "winRate": 0.4433,
+            "pickRate": 0.0294,
+            "source": "tencent",
+            "region": "CN",
+            "winRateSource": "aramgg-client-upload",
+            "winRateRegion": "WORLD",
+            "winRateMinimumGames": 255,
+            "winRateGamePatch": "16.23",
+            "winRateDate": "2026-12-08",
+            "gamePatch": "16.23",
+            "date": "2026-12-01",
+            "rank": 68,
+            "total": 115
+          }
+        },
+        {
+          "id": 1030,
+          "name": "尤里卡",
+          "rarity": 2,
+          "rarityName": "prismatic",
+          "rarityDisplayName": "棱彩",
+          "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/eureka_large.png",
+          "stats": {
+            "tier": 1,
+            "wins": 7258,
+            "games": 13418,
+            "winRate": 0.5409,
+            "pickRate": 0.12,
+            "source": "tencent",
+            "region": "CN",
+            "winRateSource": "aramgg-client-upload",
+            "winRateRegion": "WORLD",
+            "winRateMinimumGames": 255,
+            "winRateGamePatch": "16.23",
+            "winRateDate": "2026-12-08",
+            "gamePatch": "16.23",
+            "date": "2026-12-01",
+            "rank": 4,
+            "total": 115
+          }
+        },
+        {
+          "id": 1038,
+          "name": "有始有终",
+          "rarity": 1,
+          "rarityName": "gold",
+          "rarityDisplayName": "黄金",
+          "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/frombeginningtoend_large.png",
+          "stats": {
+            "tier": 1,
+            "wins": 2578,
+            "games": 4844,
+            "winRate": 0.5322,
+            "pickRate": 0.0434,
+            "source": "tencent",
+            "region": "CN",
+            "winRateSource": "aramgg-client-upload",
+            "winRateRegion": "WORLD",
+            "winRateMinimumGames": 255,
+            "winRateGamePatch": "16.23",
+            "winRateDate": "2026-12-08",
+            "gamePatch": "16.23",
+            "date": "2026-12-01",
+            "rank": 23,
+            "total": 115
+          }
+        }
+      ],
+      "items": [
+        {
+          "id": 3118,
+          "isBoots": false,
+          "averageIndex": null,
+          "stats": {
+            "tier": null,
+            "wins": 38675,
+            "games": 76477,
+            "winRate": 0.5057,
+            "pickRate": 0.7053,
+            "source": "aramgg-client-upload",
+            "region": "WORLD",
+            "gamePatch": "16.23",
+            "date": "2026-12-08"
+          }
+        },
+        {
+          "id": 4645,
+          "isBoots": false,
+          "averageIndex": null,
+          "stats": {
+            "tier": null,
+            "wins": 32590,
+            "games": 65077,
+            "winRate": 0.5008,
+            "pickRate": 0.6002,
+            "source": "aramgg-client-upload",
+            "region": "WORLD",
+            "gamePatch": "16.23",
+            "date": "2026-12-08"
+          }
+        },
+        {
+          "id": 3089,
+          "isBoots": false,
+          "averageIndex": null,
+          "stats": {
+            "tier": null,
+            "wins": 25928,
+            "games": 50251,
+            "winRate": 0.516,
+            "pickRate": 0.4634,
+            "source": "aramgg-client-upload",
+            "region": "WORLD",
+            "gamePatch": "16.23",
+            "date": "2026-12-08"
+          }
+        },
+        {
+          "id": 3020,
+          "isBoots": true,
+          "averageIndex": null,
+          "stats": {
+            "tier": null,
+            "wins": 22123,
+            "games": 44194,
+            "winRate": 0.5006,
+            "pickRate": 0.4076,
+            "source": "aramgg-client-upload",
+            "region": "WORLD",
+            "gamePatch": "16.23",
+            "date": "2026-12-08"
+          }
+        }
+      ],
+      "augmentTrios": [
+        {
+          "augmentIds": [
+            1030,
+            1104,
+            3150
+          ],
+          "stats": {
+            "tier": null,
+            "wins": 81,
+            "games": 156,
+            "winRate": 0.5192,
+            "pickRate": 0.0014,
+            "source": "aramgg-client-upload",
+            "region": "WORLD",
+            "gamePatch": "16.23",
+            "date": "2026-12-08"
+          },
+          "games": 156,
+          "winRateTier": null,
+          "pickRateTier": null
+        }
+      ],
+      "build": {
+        "patch": "16.23",
+        "queueId": 2400,
+        "role": "ALL",
+        "tier": "5",
+        "tags": {
+          "primary_tags_f3pie": "ARAM Mayhem"
+        },
+        "stats": {
+          "games": null,
+          "wins": null,
+          "pickRate": null,
+          "winRate": null,
+          "adjustedWinRate": null
+        },
+        "summonerSpells": [
+          {
+            "summonerSpellIds": [
+              4,
+              32
+            ],
+            "games": 26432,
+            "wins": 13990,
+            "pickRate": 0.7085567231396097,
+            "winRate": 0.5292826876513317,
+            "source": "iesdev",
+            "queueId": 450,
+            "gamePatch": "16.23"
+          },
+          {
+            "summonerSpellIds": [
+              4,
+              7
+            ],
+            "games": 2774,
+            "wins": 1407,
+            "pickRate": 0.07436199871327472,
+            "winRate": 0.507209805335256,
+            "source": "iesdev",
+            "queueId": 450,
+            "gamePatch": "16.23"
+          },
+          {
+            "summonerSpellIds": [
+              4,
+              14
+            ],
+            "games": 2758,
+            "wins": 1504,
+            "pickRate": 0.0739330902852241,
+            "winRate": 0.5453226976069616,
+            "source": "iesdev",
+            "queueId": 450,
+            "gamePatch": "16.23"
+          }
+        ],
+        "skillOrders": [
+          {
+            "skillOrder": [
+              1,
+              2,
+              3,
+              1,
+              1,
+              4,
+              1,
+              2,
+              1,
+              2,
+              4,
+              2,
+              2,
+              3,
+              3,
+              4,
+              3,
+              3
+            ],
+            "skillKeys": [
+              "Q",
+              "W",
+              "E",
+              "Q",
+              "Q",
+              "R",
+              "Q",
+              "W",
+              "Q",
+              "W",
+              "R",
+              "W",
+              "W",
+              "E",
+              "E",
+              "R",
+              "E",
+              "E"
+            ],
+            "games": 10548,
+            "wins": 5955,
+            "pickRate": 0.28275788119236545,
+            "winRate": 0.5645620022753128,
+            "source": "iesdev",
+            "queueId": 450,
+            "gamePatch": "16.23"
+          },
+          {
+            "skillOrder": [
+              1,
+              2,
+              3,
+              2,
+              2,
+              4,
+              2,
+              1,
+              2,
+              1,
+              4,
+              1,
+              1,
+              3,
+              3,
+              4,
+              3,
+              3
+            ],
+            "skillKeys": [
+              "Q",
+              "W",
+              "E",
+              "W",
+              "W",
+              "R",
+              "W",
+              "Q",
+              "W",
+              "Q",
+              "R",
+              "Q",
+              "Q",
+              "E",
+              "E",
+              "R",
+              "E",
+              "E"
+            ],
+            "games": 772,
+            "wins": 438,
+            "pickRate": 0.020694831653441992,
+            "winRate": 0.5673575129533679,
+            "source": "iesdev",
+            "queueId": 450,
+            "gamePatch": "16.23"
+          },
+          {
+            "skillOrder": [
+              1,
+              2,
+              3,
+              1,
+              1,
+              4,
+              1,
+              2,
+              1,
+              2,
+              4,
+              3,
+              2,
+              2,
+              3,
+              4,
+              3,
+              3
+            ],
+            "skillKeys": [
+              "Q",
+              "W",
+              "E",
+              "Q",
+              "Q",
+              "R",
+              "Q",
+              "W",
+              "Q",
+              "W",
+              "R",
+              "E",
+              "W",
+              "W",
+              "E",
+              "R",
+              "E",
+              "E"
+            ],
+            "games": 472,
+            "wins": 270,
+            "pickRate": 0.01265279862749303,
+            "winRate": 0.5720338983050848,
+            "source": "iesdev",
+            "queueId": 450,
+            "gamePatch": "16.23"
+          }
+        ],
+        "coreItems": [
+          {
+            "itemIds": [
+              3118
+            ],
+            "games": 76477,
+            "wins": 38675,
+            "pickRate": 0.7053,
+            "winRate": 0.5057
+          },
+          {
+            "itemIds": [
+              4645
+            ],
+            "games": 65077,
+            "wins": 32590,
+            "pickRate": 0.6002,
+            "winRate": 0.5008
+          },
+          {
+            "itemIds": [
+              3089
+            ],
+            "games": 50251,
+            "wins": 25928,
+            "pickRate": 0.4634,
+            "winRate": 0.516
+          }
+        ],
+        "fullItems": [],
+        "itemExtensions": [],
+        "situationalItems": [
+          {
+            "id": 3020,
+            "games": 44194,
+            "wins": 22123,
+            "pickRate": 0.4076,
+            "winRate": 0.5006,
+            "distinctiveScore": null,
+            "averageIndex": null
+          },
+          {
+            "id": 4646,
+            "games": 41615,
+            "wins": 20758,
+            "pickRate": 0.3838,
+            "winRate": 0.4988,
+            "distinctiveScore": null,
+            "averageIndex": null
+          },
+          {
+            "id": 6653,
+            "games": 37343,
+            "wins": 19352,
+            "pickRate": 0.3444,
+            "winRate": 0.5182,
+            "distinctiveScore": null,
+            "averageIndex": null
+          },
+          {
+            "id": 3135,
+            "games": 22293,
+            "wins": 11118,
+            "pickRate": 0.2056,
+            "winRate": 0.4987,
+            "distinctiveScore": null,
+            "averageIndex": null
+          },
+          {
+            "id": 6655,
+            "games": 20488,
+            "wins": 9833,
+            "pickRate": 0.1889,
+            "winRate": 0.4799,
+            "distinctiveScore": null,
+            "averageIndex": null
+          },
+          {
+            "id": 3116,
+            "games": 19410,
+            "wins": 10090,
+            "pickRate": 0.179,
+            "winRate": 0.5198,
+            "distinctiveScore": null,
+            "averageIndex": null
+          },
+          {
+            "id": 3157,
+            "games": 18996,
+            "wins": 9370,
+            "pickRate": 0.1752,
+            "winRate": 0.4933,
+            "distinctiveScore": null,
+            "averageIndex": null
+          },
+          {
+            "id": 2503,
+            "games": 12021,
+            "wins": 6314,
+            "pickRate": 0.1109,
+            "winRate": 0.5252,
+            "distinctiveScore": null,
+            "averageIndex": null
+          },
+          {
+            "id": 3165,
+            "games": 8412,
+            "wins": 3920,
+            "pickRate": 0.0776,
+            "winRate": 0.466,
+            "distinctiveScore": null,
+            "averageIndex": null
+          },
+          {
+            "id": 6657,
+            "games": 8061,
+            "wins": 4001,
+            "pickRate": 0.0743,
+            "winRate": 0.4963,
+            "distinctiveScore": null,
+            "averageIndex": null
+          },
+          {
+            "id": 3158,
+            "games": 6708,
+            "wins": 3320,
+            "pickRate": 0.0619,
+            "winRate": 0.4949,
+            "distinctiveScore": null,
+            "averageIndex": null
+          },
+          {
+            "id": 3152,
+            "games": 6085,
+            "wins": 3034,
+            "pickRate": 0.0561,
+            "winRate": 0.4986,
+            "distinctiveScore": null,
+            "averageIndex": null
+          }
+        ],
+        "startingItems": []
+      },
+      "builds": [
+        {
+          "patch": "16.23",
+          "queueId": 2400,
+          "role": "ALL",
+          "tier": "5",
+          "tags": {
+            "primary_tags_f3pie": "ARAM Mayhem"
+          },
+          "stats": {
+            "games": null,
+            "wins": null,
+            "pickRate": null,
+            "winRate": null,
+            "adjustedWinRate": null
+          },
+          "summonerSpells": [
+            {
+              "summonerSpellIds": [
+                4,
+                32
+              ],
+              "games": 26432,
+              "wins": 13990,
+              "pickRate": 0.7085567231396097,
+              "winRate": 0.5292826876513317,
+              "source": "iesdev",
+              "queueId": 450,
+              "gamePatch": "16.23"
+            },
+            {
+              "summonerSpellIds": [
+                4,
+                7
+              ],
+              "games": 2774,
+              "wins": 1407,
+              "pickRate": 0.07436199871327472,
+              "winRate": 0.507209805335256,
+              "source": "iesdev",
+              "queueId": 450,
+              "gamePatch": "16.23"
+            },
+            {
+              "summonerSpellIds": [
+                4,
+                14
+              ],
+              "games": 2758,
+              "wins": 1504,
+              "pickRate": 0.0739330902852241,
+              "winRate": 0.5453226976069616,
+              "source": "iesdev",
+              "queueId": 450,
+              "gamePatch": "16.23"
+            }
+          ],
+          "skillOrders": [
+            {
+              "skillOrder": [
+                1,
+                2,
+                3,
+                1,
+                1,
+                4,
+                1,
+                2,
+                1,
+                2,
+                4,
+                2,
+                2,
+                3,
+                3,
+                4,
+                3,
+                3
+              ],
+              "skillKeys": [
+                "Q",
+                "W",
+                "E",
+                "Q",
+                "Q",
+                "R",
+                "Q",
+                "W",
+                "Q",
+                "W",
+                "R",
+                "W",
+                "W",
+                "E",
+                "E",
+                "R",
+                "E",
+                "E"
+              ],
+              "games": 10548,
+              "wins": 5955,
+              "pickRate": 0.28275788119236545,
+              "winRate": 0.5645620022753128,
+              "source": "iesdev",
+              "queueId": 450,
+              "gamePatch": "16.23"
+            },
+            {
+              "skillOrder": [
+                1,
+                2,
+                3,
+                2,
+                2,
+                4,
+                2,
+                1,
+                2,
+                1,
+                4,
+                1,
+                1,
+                3,
+                3,
+                4,
+                3,
+                3
+              ],
+              "skillKeys": [
+                "Q",
+                "W",
+                "E",
+                "W",
+                "W",
+                "R",
+                "W",
+                "Q",
+                "W",
+                "Q",
+                "R",
+                "Q",
+                "Q",
+                "E",
+                "E",
+                "R",
+                "E",
+                "E"
+              ],
+              "games": 772,
+              "wins": 438,
+              "pickRate": 0.020694831653441992,
+              "winRate": 0.5673575129533679,
+              "source": "iesdev",
+              "queueId": 450,
+              "gamePatch": "16.23"
+            },
+            {
+              "skillOrder": [
+                1,
+                2,
+                3,
+                1,
+                1,
+                4,
+                1,
+                2,
+                1,
+                2,
+                4,
+                3,
+                2,
+                2,
+                3,
+                4,
+                3,
+                3
+              ],
+              "skillKeys": [
+                "Q",
+                "W",
+                "E",
+                "Q",
+                "Q",
+                "R",
+                "Q",
+                "W",
+                "Q",
+                "W",
+                "R",
+                "E",
+                "W",
+                "W",
+                "E",
+                "R",
+                "E",
+                "E"
+              ],
+              "games": 472,
+              "wins": 270,
+              "pickRate": 0.01265279862749303,
+              "winRate": 0.5720338983050848,
+              "source": "iesdev",
+              "queueId": 450,
+              "gamePatch": "16.23"
+            }
+          ],
+          "coreItems": [
+            {
+              "itemIds": [
+                3118
+              ],
+              "games": 76477,
+              "wins": 38675,
+              "pickRate": 0.7053,
+              "winRate": 0.5057
+            },
+            {
+              "itemIds": [
+                4645
+              ],
+              "games": 65077,
+              "wins": 32590,
+              "pickRate": 0.6002,
+              "winRate": 0.5008
+            },
+            {
+              "itemIds": [
+                3089
+              ],
+              "games": 50251,
+              "wins": 25928,
+              "pickRate": 0.4634,
+              "winRate": 0.516
+            }
+          ],
+          "fullItems": [],
+          "itemExtensions": [],
+          "situationalItems": [
+            {
+              "id": 3020,
+              "games": 44194,
+              "wins": 22123,
+              "pickRate": 0.4076,
+              "winRate": 0.5006,
+              "distinctiveScore": null,
+              "averageIndex": null
+            },
+            {
+              "id": 4646,
+              "games": 41615,
+              "wins": 20758,
+              "pickRate": 0.3838,
+              "winRate": 0.4988,
+              "distinctiveScore": null,
+              "averageIndex": null
+            },
+            {
+              "id": 6653,
+              "games": 37343,
+              "wins": 19352,
+              "pickRate": 0.3444,
+              "winRate": 0.5182,
+              "distinctiveScore": null,
+              "averageIndex": null
+            },
+            {
+              "id": 3135,
+              "games": 22293,
+              "wins": 11118,
+              "pickRate": 0.2056,
+              "winRate": 0.4987,
+              "distinctiveScore": null,
+              "averageIndex": null
+            },
+            {
+              "id": 6655,
+              "games": 20488,
+              "wins": 9833,
+              "pickRate": 0.1889,
+              "winRate": 0.4799,
+              "distinctiveScore": null,
+              "averageIndex": null
+            },
+            {
+              "id": 3116,
+              "games": 19410,
+              "wins": 10090,
+              "pickRate": 0.179,
+              "winRate": 0.5198,
+              "distinctiveScore": null,
+              "averageIndex": null
+            },
+            {
+              "id": 3157,
+              "games": 18996,
+              "wins": 9370,
+              "pickRate": 0.1752,
+              "winRate": 0.4933,
+              "distinctiveScore": null,
+              "averageIndex": null
+            },
+            {
+              "id": 2503,
+              "games": 12021,
+              "wins": 6314,
+              "pickRate": 0.1109,
+              "winRate": 0.5252,
+              "distinctiveScore": null,
+              "averageIndex": null
+            },
+            {
+              "id": 3165,
+              "games": 8412,
+              "wins": 3920,
+              "pickRate": 0.0776,
+              "winRate": 0.466,
+              "distinctiveScore": null,
+              "averageIndex": null
+            },
+            {
+              "id": 6657,
+              "games": 8061,
+              "wins": 4001,
+              "pickRate": 0.0743,
+              "winRate": 0.4963,
+              "distinctiveScore": null,
+              "averageIndex": null
+            },
+            {
+              "id": 3158,
+              "games": 6708,
+              "wins": 3320,
+              "pickRate": 0.0619,
+              "winRate": 0.4949,
+              "distinctiveScore": null,
+              "averageIndex": null
+            },
+            {
+              "id": 3152,
+              "games": 6085,
+              "wins": 3034,
+              "pickRate": 0.0561,
+              "winRate": 0.4986,
+              "distinctiveScore": null,
+              "averageIndex": null
+            }
+          ],
+          "startingItems": []
+        }
+      ],
+      "relatedBlogs": []
+    }
+  }
+}

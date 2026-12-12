@@ -1,0 +1,37 @@
+{
+  "success": true,
+  "message": "操作成功",
+  "data": {
+    "locale": "zh-CN",
+    "dataVersion": "16.23.6",
+    "gamePatch": "16.23",
+    "updatedAt": "2026-12-09T08:44:03Z",
+    "files": [
+      {
+        "filePath": "augments.json",
+        "byteSize": 449168
+      },
+      {
+        "filePath": "champion-shards/0.json",
+        "byteSize": 315236
+      },
+      {
+        "filePath": "champion-shards/1.json",
+        "byteSize": 322071
+      },
+      {
+        "filePath": "champion-shards/10.json",
+        "byteSize": 316867
+      },
+      {
+        "filePath": "champion-shards/11.json",
+        "byteSize": 317678
+      },
+      {
+        "filePath": "champion-shards/12.json",
+        "byteSize": 331748
+      }
+    ]
+  },
+  "errorCode": null
+}

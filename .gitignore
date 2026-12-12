@@ -29,6 +29,8 @@ File/
 lcu_debug.txt
 
 .workbuddy
+.zcode
+.worktrees
 
 .reasonix
 reasonix.toml

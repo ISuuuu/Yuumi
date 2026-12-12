@@ -29,6 +29,10 @@ sysinfo = "0.33"
 image = "0.25"
 smallvec = "1"
 
+[dev-dependencies]
+# 渲染冒烟测试需要 GPUI 的测试窗口（TestAppContext / VisualTestContext）
+gpui = { version = "0.2.2", features = ["test-support"] }
+
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
 xcap = "=0.0.14"

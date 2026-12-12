@@ -1,0 +1,639 @@
+{
+  "service": "aramgg-client-api",
+  "apiVersion": "client-v1",
+  "locale": "zh-CN",
+  "gamePatch": "16.23",
+  "dataVersion": "16.23.6",
+  "generatedAt": "2026-12-08T09:42:04.472Z",
+  "resource": "augments",
+  "total": 6,
+  "data": [
+    {
+      "id": 1002,
+      "name": "尖端发明家",
+      "rarity": 1,
+      "rarityName": "gold",
+      "rarityDisplayName": "黄金",
+      "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/apexinventor_large.png",
+      "key": "ARAM_ApexInventor",
+      "enabled": true,
+      "description": "获得<scaleBonus>100装备急速</scaleBonus>(相当于50%装备冷却缩减)。<br><br><rules>装备急速可缩减所有装备技能的冷却时间。</rules>",
+      "tooltip": "获得<scaleBonus>100装备急速</scaleBonus>(相当于50%装备冷却缩减)。<br><br><rules>装备急速可缩减所有装备技能的冷却时间。</rules>",
+      "statsAvailable": true,
+      "stats": {
+        "tier": 5,
+        "wins": null,
+        "games": null,
+        "winRate": 0.4912,
+        "pickRate": 0.0983,
+        "source": "tencent",
+        "region": "CN",
+        "gamePatch": "16.23",
+        "date": "2026-12-01"
+      },
+      "stages": [],
+      "topChampions": [
+        {
+          "rank": 1,
+          "id": 223,
+          "alias": "TahmKench",
+          "name": "塔姆",
+          "title": "河流之王",
+          "roles": [
+            "tank",
+            "support"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/223.png",
+          "stats": null
+        },
+        {
+          "rank": 2,
+          "id": 36,
+          "alias": "DrMundo",
+          "name": "蒙多医生",
+          "title": "祖安狂人",
+          "roles": [
+            "tank",
+            "fighter"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/36.png",
+          "stats": null
+        },
+        {
+          "rank": 3,
+          "id": 50,
+          "alias": "Swain",
+          "name": "斯维因",
+          "title": "诺克萨斯统领",
+          "roles": [
+            "mage",
+            "support"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/50.png",
+          "stats": null
+        },
+        {
+          "rank": 4,
+          "id": 875,
+          "alias": "Sett",
+          "name": "瑟提",
+          "title": "腕豪",
+          "roles": [
+            "fighter",
+            "tank"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/875.png",
+          "stats": null
+        },
+        {
+          "rank": 5,
+          "id": 22,
+          "alias": "Ashe",
+          "name": "艾希",
+          "title": "寒冰射手",
+          "roles": [
+            "marksman",
+            "support"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/22.png",
+          "stats": null
+        },
+        {
+          "rank": 6,
+          "id": 412,
+          "alias": "Thresh",
+          "name": "锤石",
+          "title": "魂锁典狱长",
+          "roles": [
+            "support",
+            "tank"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/412.png",
+          "stats": null
+        }
+      ]
+    },
+    {
+      "id": 1004,
+      "name": "回归基本功",
+      "rarity": 2,
+      "rarityName": "prismatic",
+      "rarityDisplayName": "棱彩",
+      "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/backtobasics_large.png",
+      "key": "ARAM_BacktoBasics",
+      "enabled": true,
+      "description": "获得提升过的技能伤害、<healing>治疗效果</healing>、<shield>护盾</shield>和<scaleAbilityHaste>技能急速</scaleAbilityHaste>，但你<keywordMajor>不能使用你的终极技能</keywordMajor>。",
+      "tooltip": "你的终极技能已被封印。获得35%技能伤害、<healing>治疗效果</healing>、<shield>护盾</shield>和<scaleAbilityHaste>70技能急速</scaleAbilityHaste>。",
+      "statsAvailable": true,
+      "stats": {
+        "tier": 2,
+        "wins": null,
+        "games": null,
+        "winRate": 0.5885,
+        "pickRate": 0.3129,
+        "source": "tencent",
+        "region": "CN",
+        "gamePatch": "16.23",
+        "date": "2026-12-01"
+      },
+      "stages": [],
+      "topChampions": [
+        {
+          "rank": 1,
+          "id": 13,
+          "alias": "Ryze",
+          "name": "瑞兹",
+          "title": "符文法师",
+          "roles": [
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/13.png",
+          "stats": null
+        },
+        {
+          "rank": 2,
+          "id": 4,
+          "alias": "TwistedFate",
+          "name": "崔斯特",
+          "title": "卡牌大师",
+          "roles": [
+            "mage",
+            "marksman"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/4.png",
+          "stats": null
+        },
+        {
+          "rank": 3,
+          "id": 145,
+          "alias": "Kaisa",
+          "name": "卡莎",
+          "title": "虚空之女",
+          "roles": [
+            "marksman",
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/145.png",
+          "stats": null
+        },
+        {
+          "rank": 4,
+          "id": 41,
+          "alias": "Gangplank",
+          "name": "普朗克",
+          "title": "海洋之灾",
+          "roles": [
+            "fighter"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/41.png",
+          "stats": null
+        },
+        {
+          "rank": 5,
+          "id": 223,
+          "alias": "TahmKench",
+          "name": "塔姆",
+          "title": "河流之王",
+          "roles": [
+            "tank",
+            "support"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/223.png",
+          "stats": null
+        },
+        {
+          "rank": 6,
+          "id": 80,
+          "alias": "Pantheon",
+          "name": "潘森",
+          "title": "不屈之枪",
+          "roles": [
+            "fighter",
+            "assassin"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/80.png",
+          "stats": null
+        }
+      ]
+    },
+    {
+      "id": 1011,
+      "name": "你摸不到",
+      "rarity": 2,
+      "rarityName": "prismatic",
+      "rarityDisplayName": "棱彩",
+      "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/canttouchthis_large.png",
+      "key": "ARAM_CantTouchThis",
+      "enabled": true,
+      "description": "施放你的<attention>终极技能</attention>会使你进入短时间的<keywordMajor>免疫伤害</keywordMajor>状态。",
+      "tooltip": "施放你的<attention>终极技能</attention>会使你进入持续2秒的的<status>免疫伤害</status>状态(8秒冷却时间)。",
+      "statsAvailable": true,
+      "stats": {
+        "tier": 5,
+        "wins": null,
+        "games": null,
+        "winRate": 0.4907,
+        "pickRate": 0.1294,
+        "source": "tencent",
+        "region": "CN",
+        "gamePatch": "16.23",
+        "date": "2026-12-01"
+      },
+      "stages": [],
+      "topChampions": [
+        {
+          "rank": 1,
+          "id": 55,
+          "alias": "Katarina",
+          "name": "卡特琳娜",
+          "title": "不祥之刃",
+          "roles": [
+            "assassin",
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/55.png",
+          "stats": null
+        },
+        {
+          "rank": 2,
+          "id": 126,
+          "alias": "Jayce",
+          "name": "杰斯",
+          "title": "未来守护者",
+          "roles": [
+            "fighter",
+            "marksman"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/126.png",
+          "stats": null
+        },
+        {
+          "rank": 3,
+          "id": 360,
+          "alias": "Samira",
+          "name": "莎弥拉",
+          "title": "沙漠玫瑰",
+          "roles": [
+            "marksman",
+            "assassin"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/360.png",
+          "stats": null
+        },
+        {
+          "rank": 4,
+          "id": 234,
+          "alias": "Viego",
+          "name": "佛耶戈",
+          "title": "破败之王",
+          "roles": [
+            "fighter",
+            "assassin"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/234.png",
+          "stats": null
+        },
+        {
+          "rank": 5,
+          "id": 38,
+          "alias": "Kassadin",
+          "name": "卡萨丁",
+          "title": "虚空行者",
+          "roles": [
+            "assassin",
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/38.png",
+          "stats": null
+        },
+        {
+          "rank": 6,
+          "id": 29,
+          "alias": "Twitch",
+          "name": "图奇",
+          "title": "瘟疫之源",
+          "roles": [
+            "marksman",
+            "assassin"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/29.png",
+          "stats": null
+        }
+      ]
+    },
+    {
+      "id": 1018,
+      "name": "巨像的勇气",
+      "rarity": 2,
+      "rarityName": "prismatic",
+      "rarityDisplayName": "棱彩",
+      "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/courageofthecolossus_large.png",
+      "key": "ARAM_CourageoftheColossus",
+      "enabled": true,
+      "description": "<status>定身</status>或<status>缚地</status>一个敌方英雄后获得<shield>（随局内状态变化）护盾值</shield>。<br>",
+      "tooltip": "<status>定身</status>或<status>缚地</status>一个敌方英雄后获得<shield>（随局内状态变化）护盾值</shield>。<br><br>已生成的护盾值：（随局内状态变化）",
+      "statsAvailable": true,
+      "stats": {
+        "tier": 5,
+        "wins": null,
+        "games": null,
+        "winRate": 0.5102,
+        "pickRate": 0.0949,
+        "source": "tencent",
+        "region": "CN",
+        "gamePatch": "16.23",
+        "date": "2026-12-01"
+      },
+      "stages": [],
+      "topChampions": [
+        {
+          "rank": 1,
+          "id": 412,
+          "alias": "Thresh",
+          "name": "锤石",
+          "title": "魂锁典狱长",
+          "roles": [
+            "support",
+            "tank"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/412.png",
+          "stats": null
+        },
+        {
+          "rank": 2,
+          "id": 111,
+          "alias": "Nautilus",
+          "name": "诺提勒斯",
+          "title": "深海泰坦",
+          "roles": [
+            "tank",
+            "support"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/111.png",
+          "stats": null
+        },
+        {
+          "rank": 3,
+          "id": 89,
+          "alias": "Leona",
+          "name": "蕾欧娜",
+          "title": "曙光女神",
+          "roles": [
+            "tank",
+            "support"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/89.png",
+          "stats": null
+        },
+        {
+          "rank": 4,
+          "id": 57,
+          "alias": "Maokai",
+          "name": "茂凯",
+          "title": "扭曲树精",
+          "roles": [
+            "tank",
+            "support"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/57.png",
+          "stats": null
+        },
+        {
+          "rank": 5,
+          "id": 12,
+          "alias": "Alistar",
+          "name": "阿利斯塔",
+          "title": "牛头酋长",
+          "roles": [
+            "tank",
+            "support"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/12.png",
+          "stats": null
+        },
+        {
+          "rank": 6,
+          "id": 3,
+          "alias": "Galio",
+          "name": "加里奥",
+          "title": "正义巨像",
+          "roles": [
+            "tank",
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/3.png",
+          "stats": null
+        }
+      ]
+    },
+    {
+      "id": 1028,
+      "name": "侵蚀",
+      "rarity": 0,
+      "rarityName": "silver",
+      "rarityDisplayName": "白银",
+      "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/erosion_large.png",
+      "key": "ARAM_Erosion",
+      "enabled": true,
+      "description": "对敌人造成伤害时会施加一层持续4秒且可叠加的<scaleArmor>护甲</scaleArmor>和<scaleMR>魔法抗性</scaleMR>击碎效果。",
+      "tooltip": "对敌人造成伤害时会施加一层持续4秒的1.5%<scaleArmor>护甲</scaleArmor>和<scaleMR>魔法抗性</scaleMR>击碎效果，至多在20层时击碎30.015%。",
+      "statsAvailable": true,
+      "stats": {
+        "tier": 4,
+        "wins": null,
+        "games": null,
+        "winRate": 0.5308,
+        "pickRate": 0.1859,
+        "source": "tencent",
+        "region": "CN",
+        "gamePatch": "16.23",
+        "date": "2026-12-01"
+      },
+      "stages": [],
+      "topChampions": [
+        {
+          "rank": 1,
+          "id": 63,
+          "alias": "Brand",
+          "name": "布兰德",
+          "title": "复仇焰魂",
+          "roles": [
+            "mage",
+            "support"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/63.png",
+          "stats": null
+        },
+        {
+          "rank": 2,
+          "id": 25,
+          "alias": "Morgana",
+          "name": "莫甘娜",
+          "title": "堕落天使",
+          "roles": [
+            "support",
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/25.png",
+          "stats": null
+        },
+        {
+          "rank": 3,
+          "id": 17,
+          "alias": "Teemo",
+          "name": "提莫",
+          "title": "迅捷斥候",
+          "roles": [
+            "marksman",
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/17.png",
+          "stats": null
+        },
+        {
+          "rank": 4,
+          "id": 21,
+          "alias": "MissFortune",
+          "name": "厄运小姐",
+          "title": "赏金猎人",
+          "roles": [
+            "marksman",
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/21.png",
+          "stats": null
+        },
+        {
+          "rank": 5,
+          "id": 90,
+          "alias": "Malzahar",
+          "name": "玛尔扎哈",
+          "title": "虚空先知",
+          "roles": [
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/90.png",
+          "stats": null
+        },
+        {
+          "rank": 6,
+          "id": 22,
+          "alias": "Ashe",
+          "name": "艾希",
+          "title": "寒冰射手",
+          "roles": [
+            "marksman",
+            "support"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/22.png",
+          "stats": null
+        }
+      ]
+    },
+    {
+      "id": 1029,
+      "name": "虚幻武器",
+      "rarity": 1,
+      "rarityName": "gold",
+      "rarityDisplayName": "黄金",
+      "iconUrl": "https://cdn.dtodo.cn/hextech/augment-icons/etherealweapon_large.png",
+      "key": "ARAM_EtherealWeapon",
+      "enabled": true,
+      "description": "你的技能可施加<OnHit>攻击特效</OnHit>。每个目标有1秒冷却时间。",
+      "tooltip": "你的技能可施加<OnHit>攻击特效</OnHit>。每个目标有1秒冷却时间。<br><br>已触发的次数：（随局内状态变化）",
+      "statsAvailable": true,
+      "stats": {
+        "tier": 2,
+        "wins": null,
+        "games": null,
+        "winRate": 0.5775,
+        "pickRate": 0.396,
+        "source": "tencent",
+        "region": "CN",
+        "gamePatch": "16.23",
+        "date": "2026-12-01"
+      },
+      "stages": [],
+      "topChampions": [
+        {
+          "rank": 1,
+          "id": 145,
+          "alias": "Kaisa",
+          "name": "卡莎",
+          "title": "虚空之女",
+          "roles": [
+            "marksman",
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/145.png",
+          "stats": null
+        },
+        {
+          "rank": 2,
+          "id": 17,
+          "alias": "Teemo",
+          "name": "提莫",
+          "title": "迅捷斥候",
+          "roles": [
+            "marksman",
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/17.png",
+          "stats": null
+        },
+        {
+          "rank": 3,
+          "id": 120,
+          "alias": "Hecarim",
+          "name": "赫卡里姆",
+          "title": "战争之影",
+          "roles": [
+            "fighter",
+            "tank"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/120.png",
+          "stats": null
+        },
+        {
+          "rank": 4,
+          "id": 245,
+          "alias": "Ekko",
+          "name": "艾克",
+          "title": "时间刺客",
+          "roles": [
+            "assassin",
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/245.png",
+          "stats": null
+        },
+        {
+          "rank": 5,
+          "id": 223,
+          "alias": "TahmKench",
+          "name": "塔姆",
+          "title": "河流之王",
+          "roles": [
+            "tank",
+            "support"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/223.png",
+          "stats": null
+        },
+        {
+          "rank": 6,
+          "id": 55,
+          "alias": "Katarina",
+          "name": "卡特琳娜",
+          "title": "不祥之刃",
+          "roles": [
+            "assassin",
+            "mage"
+          ],
+          "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/55.png",
+          "stats": null
+        }
+      ]
+    }
+  ]
+}

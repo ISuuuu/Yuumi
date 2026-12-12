@@ -46,6 +46,11 @@ pub enum SettingsAction {
     ToggleAutoShowOpgg,
     TogglePinOpgg,
 
+    // ─── 海克斯大乱斗 ───
+    ToggleAramAutoOpen,
+    /// 保存新的全局显隐热键（如 "Ctrl+Shift+H"）
+    SetAramHotkey(String),
+
     // ─── 3. 通用设置 (General) ───
     DetectLolPath,
     SelectLolFolder,
@@ -950,6 +955,45 @@ fn render_color_picker(
         })
 }
 
+/// 海克斯热键可选修饰键（空串 = 无修饰键），顺序即下拉顺序
+const ARAM_HOTKEY_MODIFIERS: [&str; 6] = ["Alt", "Ctrl", "Shift", "Ctrl+Shift", "Alt+Shift", ""];
+/// 海克斯热键可选主键
+const ARAM_HOTKEY_KEYS: [&str; 23] = [
+    "X", "H", "Z", "C", "V", "B", "G", "K", "L", "`", "Tab", "F1", "F2", "F3", "F4", "F5", "F6",
+    "F7", "F8", "F9", "F10", "F11", "F12",
+];
+
+/// 把配置里的热键串解析为（修饰键下标, 主键下标）；无法识别的部分回落首项
+fn aram_hotkey_indices(hotkey: &str) -> (usize, usize) {
+    let parts: Vec<&str> = hotkey
+        .split('+')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let Some((key, modifiers)) = parts.split_last() else {
+        return (0, 0);
+    };
+    let key_index = ARAM_HOTKEY_KEYS
+        .iter()
+        .position(|candidate| candidate.eq_ignore_ascii_case(key))
+        .unwrap_or(0);
+    let modifier_token = modifiers.join("+");
+    let modifier_index = ARAM_HOTKEY_MODIFIERS
+        .iter()
+        .position(|candidate| candidate.eq_ignore_ascii_case(&modifier_token))
+        .unwrap_or(0);
+    (modifier_index, key_index)
+}
+
+/// 由两个下标拼出热键串（无修饰键时只有主键）
+fn aram_hotkey_string(modifier_index: usize, key_index: usize) -> String {
+    let key = ARAM_HOTKEY_KEYS[key_index.min(ARAM_HOTKEY_KEYS.len() - 1)];
+    match ARAM_HOTKEY_MODIFIERS[modifier_index.min(ARAM_HOTKEY_MODIFIERS.len() - 1)] {
+        "" => key.to_string(),
+        modifier => format!("{modifier}+{key}"),
+    }
+}
+
 /// 设置视图状态
 pub struct SettingsView {
     /// 展开的折叠面板标识集合
@@ -961,6 +1005,8 @@ pub struct SettingsView {
     pub open_theme_mode_dropdown: bool,
     pub open_scale_dropdown: bool,
     pub open_lang_dropdown: bool,
+    pub open_aram_hotkey_mod_dropdown: bool,
+    pub open_aram_hotkey_key_dropdown: bool,
 
     // 色盘浮层状态
     pub open_theme_color_picker: bool,
@@ -1008,6 +1054,8 @@ impl SettingsView {
             open_theme_mode_dropdown: false,
             open_scale_dropdown: false,
             open_lang_dropdown: false,
+            open_aram_hotkey_mod_dropdown: false,
+            open_aram_hotkey_key_dropdown: false,
 
             open_theme_color_picker: false,
             open_win_color_picker: false,
@@ -1171,6 +1219,9 @@ impl SettingsView {
                     // ─── 2. OP.GG ───
                     .child(self.render_group_header("OP.GG"))
                     .child(self.render_opgg_group(config, on_action.clone()))
+                    // ─── 2.1 海克斯大乱斗 ───
+                    .child(self.render_group_header(crate::i18n::t("settings.aramGroup")))
+                    .child(self.render_aram_group(config, on_action.clone()))
                     // ─── 3. 通用设置 ───
                     .child(self.render_group_header(crate::i18n::t("settings.generalGroup")))
                     .child(self.render_general_group(config, window, on_action.clone()))
@@ -1353,6 +1404,120 @@ impl SettingsView {
                             act_top(SettingsAction::TogglePinOpgg, win, app)
                         })
                         .child(Switch::new(f.enable_opgg_on_top)),
+                )),
+        )
+    }
+
+    // ─── 2.1 海克斯大乱斗组 ───
+    // 对照 YuumiX `AramDataSection`：选人主动弹出 / 全局显隐热键。
+    // 数据源地址（General.AramDataApiUrl）保留在 config.json 中供手动修改，不在界面暴露。
+    fn render_aram_group<F>(&self, config: &AppConfig, on_action: F) -> impl IntoElement
+    where
+        F: Fn(SettingsAction, &mut Window, &mut App) + 'static + Clone,
+    {
+        let (modifier_index, key_index) = aram_hotkey_indices(&config.general.aram_data_hotkey);
+        let modifier_labels = [
+            "Alt",
+            "Ctrl",
+            "Shift",
+            "Ctrl+Shift",
+            "Alt+Shift",
+            crate::i18n::t("settings.aramHotkeyNoModifier"),
+        ];
+        // 任一下拉变更后，与另一项的当前取值组合成完整热键
+        let apply_hotkey = |next_modifier: usize, next_key: usize| {
+            let act = on_action.clone();
+            move |_ev: &MouseDownEvent, win: &mut Window, app: &mut App| {
+                act(
+                    SettingsAction::SetAramHotkey(aram_hotkey_string(next_modifier, next_key)),
+                    win,
+                    app,
+                )
+            }
+        };
+        let modifier_menu =
+            div()
+                .flex()
+                .flex_col()
+                .children(
+                    modifier_labels
+                        .iter()
+                        .copied()
+                        .enumerate()
+                        .map(|(index, label)| {
+                            select_dropdown_item(
+                                label,
+                                index == modifier_index,
+                                apply_hotkey(index, key_index),
+                            )
+                        }),
+                );
+        let key_menu = div()
+            .flex()
+            .flex_col()
+            .children(ARAM_HOTKEY_KEYS.iter().enumerate().map(|(index, key)| {
+                select_dropdown_item(
+                    *key,
+                    index == key_index,
+                    apply_hotkey(modifier_index, index),
+                )
+            }));
+
+        let act_auto_open = on_action.clone();
+        let act_toggle_mod = on_action.clone();
+        let act_toggle_key = on_action.clone();
+
+        Card::new().rounded(px(12.0)).overflow_hidden().child(
+            div()
+                .flex()
+                .flex_col()
+                .child(settings_card_item(
+                    crate::i18n::t("settings.aramAutoOpenTitle"),
+                    Some(crate::i18n::t("settings.aramAutoOpenDesc")),
+                    true,
+                    div()
+                        .cursor_pointer()
+                        .on_mouse_down(MouseButton::Left, move |_ev, win, app| {
+                            act_auto_open(SettingsAction::ToggleAramAutoOpen, win, app)
+                        })
+                        .child(Switch::new(config.general.aram_data_auto_open)),
+                ))
+                .child(settings_card_item(
+                    crate::i18n::t("settings.aramHotkeyTitle"),
+                    Some(crate::i18n::t("settings.aramHotkeyDesc")),
+                    false,
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(select_dropdown(
+                            "dropdown-aram-hotkey-mod".into(),
+                            120.0,
+                            modifier_labels[modifier_index],
+                            self.open_aram_hotkey_mod_dropdown,
+                            modifier_menu,
+                            move |_ev, win, app| {
+                                act_toggle_mod(
+                                    SettingsAction::ToggleDropdown("aram_hotkey_mod"),
+                                    win,
+                                    app,
+                                )
+                            },
+                        ))
+                        .child(select_dropdown(
+                            "dropdown-aram-hotkey-key".into(),
+                            88.0,
+                            ARAM_HOTKEY_KEYS[key_index],
+                            self.open_aram_hotkey_key_dropdown,
+                            key_menu,
+                            move |_ev, win, app| {
+                                act_toggle_key(
+                                    SettingsAction::ToggleDropdown("aram_hotkey_key"),
+                                    win,
+                                    app,
+                                )
+                            },
+                        )),
                 )),
         )
     }
@@ -2718,5 +2883,59 @@ impl SettingsView {
                 ),
         )
         .with_priority(10)
+    }
+}
+
+#[cfg(test)]
+mod render_tests {
+    // 精确导入：本文件顶层 `use gpui::*` 会经 super::* 把 gpui::test 属性宏带进作用域、
+    // 遮蔽标准 #[test]（见 theme.rs 先例），测试模块不能 use super::*
+    use super::{SettingsAction, SettingsView};
+    use gpui::{
+        point, px, size, App, AppContext, Context, Entity, IntoElement, Render, TestAppContext,
+        Window,
+    };
+    use yuumi_core::config::AppConfig;
+
+    /// 只渲染「海克斯大乱斗」设置组的壳视图：交互监听绘制时需要一个「当前渲染的视图」
+    struct GroupView {
+        settings: Entity<SettingsView>,
+        config: AppConfig,
+    }
+
+    impl Render for GroupView {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.settings.read(cx).render_aram_group(
+                &self.config,
+                |_: SettingsAction, _: &mut Window, _: &mut App| {},
+            )
+        }
+    }
+
+    /// 该设置组在两个下拉收起 / 展开时都能画出来
+    #[gpui::test]
+    fn renders_aram_group_with_dropdowns_closed_and_open(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        let config = AppConfig::default();
+        let view = cx.update(|_, cx| cx.new(|_| SettingsView::new()));
+        let group = cx.update(|_, cx| {
+            cx.new(|_| GroupView {
+                settings: view.clone(),
+                config,
+            })
+        });
+        for open in [false, true] {
+            cx.update(|_, app| {
+                view.update(app, |view, _| {
+                    view.open_aram_hotkey_mod_dropdown = open;
+                    view.open_aram_hotkey_key_dropdown = open;
+                })
+            });
+            cx.draw(
+                point(px(0.0), px(0.0)),
+                size(px(700.0), px(300.0)),
+                |_, _| group.clone(),
+            );
+        }
     }
 }

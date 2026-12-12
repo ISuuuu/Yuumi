@@ -5,16 +5,23 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, WPARAM,
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM,
+};
+use windows::Win32::Graphics::Gdi::{
+    ClientToScreen, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
 };
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetActiveWindow, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, ReleaseCapture, SetActiveWindow, SetFocus,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, PostMessageW, SetForegroundWindow, SetWindowLongW, SetWindowPos,
-    ShowWindowAsync, GWL_EXSTYLE, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
-    WM_NCLBUTTONDOWN, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    FindWindowW, GetClientRect, GetForegroundWindow, GetWindowLongW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
+    SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindowAsync, GWL_EXSTYLE, HTCAPTION,
+    HWND_NOTOPMOST, HWND_TOPMOST, SET_WINDOW_POS_FLAGS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
+    SW_SHOWNOACTIVATE, WM_NCLBUTTONDOWN, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
 /// 命名互斥量守卫，负责释放句柄
@@ -150,6 +157,104 @@ pub fn hide_window(hwnd: HWND) {
 /// 检查窗口是否处于可见状态
 pub fn is_window_visible(hwnd: HWND) -> bool {
     unsafe { IsWindowVisible(hwnd).as_bool() }
+}
+
+/// 显示窗口但不抢占前台焦点（SW_SHOWNOACTIVATE），供游戏内呼出海克斯推荐窗时使用
+pub fn show_window_no_activate(hwnd: HWND) {
+    unsafe {
+        let _ = ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
+    }
+}
+
+/// 把窗口的可见区域（客户区）摆到给定的物理像素矩形，且不抢占焦点；`topmost` 为 `None` 时保持当前 Z 序。
+///
+/// GPUI 无边框窗口的窗口矩形四周留有不可见的非客户区边框，GPUI 自行摆放时按窗口矩形与客户区的
+/// 实测差值居中外扩（`calculate_window_rect`）。这里沿用同一算法，保证与 GPUI 摆放的窗口边缘对齐。
+pub fn set_window_bounds(
+    hwnd: HWND,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    topmost: Option<bool>,
+) {
+    // Z 序标志与插入位置互补：带 SWP_NOZORDER 时系统忽略插入位置参数，占位值不被使用
+    let (insert_after, z_flags) = match topmost {
+        Some(true) => (HWND_TOPMOST, SET_WINDOW_POS_FLAGS(0)),
+        Some(false) => (HWND_NOTOPMOST, SET_WINDOW_POS_FLAGS(0)),
+        None => (HWND_TOPMOST, SWP_NOZORDER),
+    };
+    let (mut width_offset, mut height_offset) = (0, 0);
+    unsafe {
+        let mut window_rect = RECT::default();
+        let mut client_rect = RECT::default();
+        if GetWindowRect(hwnd, &mut window_rect).is_ok()
+            && GetClientRect(hwnd, &mut client_rect).is_ok()
+        {
+            width_offset =
+                (window_rect.right - window_rect.left) - (client_rect.right - client_rect.left);
+            height_offset =
+                (window_rect.bottom - window_rect.top) - (client_rect.bottom - client_rect.top);
+        }
+    }
+    let left = width_offset / 2;
+    let top = height_offset / 2;
+    unsafe {
+        if let Err(error) = SetWindowPos(
+            hwnd,
+            insert_after,
+            x - left,
+            y - top,
+            width + width_offset,
+            height + height_offset,
+            SWP_NOACTIVATE | z_flags,
+        ) {
+            log::warn!("[Platform] 调整窗口位置失败: {error}");
+        }
+    }
+}
+
+/// 物理按键当前是否按下（`GetAsyncKeyState` 最高位）
+pub fn is_virtual_key_down(virtual_key: u32) -> bool {
+    unsafe { (GetAsyncKeyState(virtual_key as i32) as u16 & 0x8000) != 0 }
+}
+
+/// 主窗所在显示器的工作区（物理像素，不含任务栏）；主窗句柄不可用时取主显示器。
+/// 供子窗口贴靠主窗时夹取位置，查询失败返回 `None`。
+pub fn main_monitor_work_area() -> Option<RECT> {
+    let monitor = match find_main_window_hwnd() {
+        Some(hwnd) => unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) },
+        None => unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) },
+    };
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+        return None;
+    }
+    Some(info.rcWork)
+}
+
+/// 主窗可见区域（客户区）在屏幕上的物理像素矩形；主窗不可见、已最小化或查询失败时返回 `None`
+pub fn main_window_visible_rect() -> Option<RECT> {
+    let hwnd = find_main_window_hwnd()?;
+    if !is_window_visible(hwnd) || is_window_minimized(hwnd) {
+        return None;
+    }
+    let (mut client, mut origin) = (RECT::default(), POINT { x: 0, y: 0 });
+    unsafe {
+        GetClientRect(hwnd, &mut client).ok()?;
+        if !ClientToScreen(hwnd, &mut origin).as_bool() {
+            return None;
+        }
+    }
+    Some(RECT {
+        left: origin.x,
+        top: origin.y,
+        right: origin.x + client.right,
+        bottom: origin.y + client.bottom,
+    })
 }
 
 /// 检查窗口是否处于最小化状态

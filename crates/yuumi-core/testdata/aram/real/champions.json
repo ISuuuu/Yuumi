@@ -1,0 +1,144 @@
+{
+  "service": "aramgg-client-api",
+  "apiVersion": "client-v1",
+  "locale": "zh-CN",
+  "gamePatch": "16.23",
+  "dataVersion": "16.23.6",
+  "generatedAt": "2026-12-08T09:42:04.472Z",
+  "resource": "champions",
+  "total": 6,
+  "data": [
+    {
+      "id": 223,
+      "alias": "TahmKench",
+      "name": "塔姆",
+      "title": "河流之王",
+      "roles": [
+        "tank",
+        "support"
+      ],
+      "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/223.png",
+      "stats": {
+        "tier": 1,
+        "wins": null,
+        "games": null,
+        "winRate": 0.5434,
+        "pickRate": 0.1468,
+        "gamePatch": "16.23",
+        "date": "2026-12-01",
+        "source": "tencent",
+        "region": "CN"
+      }
+    },
+    {
+      "id": 157,
+      "alias": "Yasuo",
+      "name": "亚索",
+      "title": "疾风剑豪",
+      "roles": [
+        "fighter",
+        "assassin"
+      ],
+      "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/157.png",
+      "stats": {
+        "tier": 1,
+        "wins": null,
+        "games": null,
+        "winRate": 0.5824,
+        "pickRate": 0.1229,
+        "gamePatch": "16.23",
+        "date": "2026-12-01",
+        "source": "tencent",
+        "region": "CN"
+      }
+    },
+    {
+      "id": 1,
+      "alias": "Annie",
+      "name": "安妮",
+      "title": "黑暗之女",
+      "roles": [
+        "mage",
+        "support"
+      ],
+      "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/1.png",
+      "stats": {
+        "tier": 5,
+        "wins": null,
+        "games": null,
+        "winRate": 0.4995,
+        "pickRate": 0.022,
+        "gamePatch": "16.23",
+        "date": "2026-12-01",
+        "source": "tencent",
+        "region": "CN"
+      }
+    },
+    {
+      "id": 2,
+      "alias": "Olaf",
+      "name": "奥拉夫",
+      "title": "狂战士",
+      "roles": [
+        "fighter",
+        "tank"
+      ],
+      "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/2.png",
+      "stats": {
+        "tier": 5,
+        "wins": null,
+        "games": null,
+        "winRate": 0.4807,
+        "pickRate": 0.0176,
+        "gamePatch": "16.23",
+        "date": "2026-12-01",
+        "source": "tencent",
+        "region": "CN"
+      }
+    },
+    {
+      "id": 3,
+      "alias": "Galio",
+      "name": "加里奥",
+      "title": "正义巨像",
+      "roles": [
+        "tank",
+        "mage"
+      ],
+      "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/3.png",
+      "stats": {
+        "tier": 3,
+        "wins": null,
+        "games": null,
+        "winRate": 0.5276,
+        "pickRate": 0.0541,
+        "gamePatch": "16.23",
+        "date": "2026-12-01",
+        "source": "tencent",
+        "region": "CN"
+      }
+    },
+    {
+      "id": 4,
+      "alias": "TwistedFate",
+      "name": "崔斯特",
+      "title": "卡牌大师",
+      "roles": [
+        "mage",
+        "marksman"
+      ],
+      "iconUrl": "https://cdn.dtodo.cn/hextech/champion-icons/4.png",
+      "stats": {
+        "tier": 1,
+        "wins": null,
+        "games": null,
+        "winRate": 0.5685,
+        "pickRate": 0.1297,
+        "gamePatch": "16.23",
+        "date": "2026-12-01",
+        "source": "tencent",
+        "region": "CN"
+      }
+    }
+  ]
+}
