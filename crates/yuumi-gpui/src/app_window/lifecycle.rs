@@ -478,8 +478,6 @@ impl MainWindow {
                 self.game_info = Some(info);
                 self.game_info_loading = false;
                 self.try_record_encounters(cx);
-                // 对局中启动时英雄信息晚于阶段到达：数据就绪后再判定一次自动弹出
-                self.sync_aram_auto_open(cx);
                 cx.notify();
             }
             LiveLcuEvent::ChampSelectUpdated(session) => {
@@ -734,19 +732,13 @@ impl MainWindow {
 
     // ─── 海克斯与出装推荐窗口 ───
 
-    /// 当前是否处于海克斯大乱斗（队列 2400）的选人 / 对局阶段（演示数据不算）
-    fn in_aram_match(&self) -> bool {
-        match self.current_phase.as_str() {
-            "ChampSelect" => self
+    /// 当前是否处于海克斯大乱斗（队列 2400）的选人阶段（演示数据不算）
+    fn in_aram_champ_select(&self) -> bool {
+        self.current_phase == "ChampSelect"
+            && self
                 .bench_session
                 .as_ref()
-                .is_some_and(|session| session.queue_id == 2400),
-            "GameStart" | "InProgress" => self
-                .game_info
-                .as_ref()
-                .is_some_and(|info| !info.is_demo && info.queue_id == 2400),
-            _ => false,
-        }
+                .is_some_and(|session| session.queue_id == 2400)
     }
 
     /// 选人 / 对局期间本人的英雄 ID（未确定为 0）：选人阶段取选人会话，开局后按本人 PUUID 取对局信息
@@ -778,10 +770,12 @@ impl MainWindow {
             .unwrap_or(0)
     }
 
-    /// 对照 YuumiX `AramDataAutoOpenCoordinator`：进入海克斯大乱斗后每局自动弹出一次推荐窗口，
+    /// 对照 YuumiX `AramDataAutoOpenCoordinator`：进入海克斯大乱斗选人时自动弹出一次推荐窗口，
     /// 选人换英雄时联动跳转；关闭「主动弹出」时只在窗口已打开的情况下联动。
+    /// 只在选人阶段拉起：开局后（含结算）不再弹出，避免对局中已隐藏的窗口在结束时被重新拉起，
+    /// 下一局选人时再弹。
     fn sync_aram_auto_open(&mut self, cx: &mut Context<Self>) {
-        if !self.in_aram_match() {
+        if !self.in_aram_champ_select() {
             self.aram_opened_for_match = false;
             self.aram_last_champion = 0;
             return;
