@@ -1,6 +1,6 @@
 // 主窗生命周期接线：LCU 领域事件分派、配置同步、独立窗口（板凳席 / OP.GG / 海克斯推荐）生命周期。
 use super::*;
-use crate::aram_data::{always_on_top, docked_rect, restore_always_on_top, ScreenRect};
+use crate::aram_data::{always_on_top, docked_rect, ScreenRect};
 use windows::Win32::Foundation::RECT;
 
 impl MainWindow {
@@ -799,7 +799,7 @@ impl MainWindow {
                     self.current_phase,
                     my_champion
                 );
-                self.open_aram_window((my_champion > 0).then_some(my_champion), false, cx);
+                self.open_aram_window((my_champion > 0).then_some(my_champion), cx);
             } else if my_champion > 0 {
                 self.notify_aram_champion_if_open(my_champion, cx);
             }
@@ -807,7 +807,7 @@ impl MainWindow {
             self.aram_last_champion = my_champion;
             if auto_open {
                 log::info!("[AramData] 海克斯大乱斗选人联动跳转 champId={my_champion}");
-                self.open_aram_window(Some(my_champion), false, cx);
+                self.open_aram_window(Some(my_champion), cx);
             } else {
                 self.notify_aram_champion_if_open(my_champion, cx);
             }
@@ -815,19 +815,11 @@ impl MainWindow {
     }
 
     /// 打开或显示海克斯推荐窗口，贴靠主窗右侧并保持同高；已存在（含被热键隐藏）时复用。
-    /// 全程不激活窗口，避免对局中抢走游戏焦点；`force_topmost` 对应热键呼出，恢复置顶。
-    /// 其余入口的置顶与否取自图钉上的上次选择（进程内记忆），窗口关闭后重建也不丢。
-    pub(super) fn open_aram_window(
-        &mut self,
-        champion_id: Option<i32>,
-        force_topmost: bool,
-        cx: &mut Context<Self>,
-    ) {
+    /// 全程不激活窗口，避免对局中抢走游戏焦点。置顶与否一律沿用图钉上的选择（进程内记忆）：
+    /// 用户取消置顶后，任何入口（含热键呼出）都不再主动置顶；未置顶时只提到普通窗口最前。
+    pub(super) fn open_aram_window(&mut self, champion_id: Option<i32>, cx: &mut Context<Self>) {
         if let Some(handle) = self.aram_window.take() {
             let shown = handle.update(cx, |view, window, cx| {
-                if force_topmost {
-                    view.restore_always_on_top(window, cx);
-                }
                 if let Some(champion_id) = champion_id {
                     view.show_champion(champion_id, cx);
                 }
@@ -840,10 +832,6 @@ impl MainWindow {
             log::warn!("[AramData] 推荐窗口句柄已失效，重新创建");
         }
 
-        // 窗口已被关闭：热键呼出同样恢复置顶，其余入口沿用图钉上的上次选择
-        if force_topmost {
-            restore_always_on_top();
-        }
         let proxy = self.opgg_proxy();
         let api_url = self.app_config.general.aram_data_api_url.clone();
         log::info!("[AramData] 创建海克斯推荐窗口 champId={champion_id:?}");
@@ -883,7 +871,7 @@ impl MainWindow {
     /// 对局信息页「海克斯出装」与首页快捷入口：按本人当前英雄打开推荐窗口
     pub(super) fn open_aram_window_for_current_game(&mut self, cx: &mut Context<Self>) {
         let champion_id = self.aram_my_champion();
-        self.open_aram_window((champion_id > 0).then_some(champion_id), false, cx);
+        self.open_aram_window((champion_id > 0).then_some(champion_id), cx);
     }
 
     /// 推荐窗口已打开时静默切换到指定英雄，不主动弹出
@@ -901,7 +889,7 @@ impl MainWindow {
     }
 
     /// 热键切换显隐（对照 YuumiX `ToggleHoldPreview`）：已显示则隐藏（保留实例，下次秒开）；
-    /// 未显示或已关闭则带本人英雄置顶呼出。
+    /// 未显示或已关闭则带本人英雄呼出，置顶与否沿用图钉上的选择。
     pub(super) fn toggle_aram_window(&mut self, cx: &mut Context<Self>) {
         let champion_id = self.aram_my_champion();
         let champion_id = (champion_id > 0).then_some(champion_id);
@@ -920,13 +908,13 @@ impl MainWindow {
                 }
                 Ok(_) => {
                     self.aram_window = Some(handle);
-                    self.open_aram_window(champion_id, true, cx);
+                    self.open_aram_window(champion_id, cx);
                 }
-                Err(_) => self.open_aram_window(champion_id, true, cx),
+                Err(_) => self.open_aram_window(champion_id, cx),
             }
             return;
         }
-        self.open_aram_window(champion_id, true, cx);
+        self.open_aram_window(champion_id, cx);
     }
 
     /// 关闭并销毁海克斯推荐窗口

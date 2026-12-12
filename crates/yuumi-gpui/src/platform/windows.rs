@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetClientRect, GetForegroundWindow, GetWindowLongW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
     SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindowAsync, GWL_EXSTYLE, HTCAPTION,
-    HWND_NOTOPMOST, HWND_TOPMOST, SET_WINDOW_POS_FLAGS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, SET_WINDOW_POS_FLAGS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
     SW_SHOWNOACTIVATE, WM_NCLBUTTONDOWN, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
@@ -166,7 +166,8 @@ pub fn show_window_no_activate(hwnd: HWND) {
     }
 }
 
-/// 把窗口的可见区域（客户区）摆到给定的物理像素矩形，且不抢占焦点；`topmost` 为 `None` 时保持当前 Z 序。
+/// 把窗口的可见区域（客户区）摆到给定的物理像素矩形，且不抢占焦点。`topmost` 为 `Some(false)` 时
+/// 取消置顶并把窗口提到普通窗口最前（不激活显示时才不会被前台窗口盖住）；为 `None` 时保持当前 Z 序。
 ///
 /// GPUI 无边框窗口的窗口矩形四周留有不可见的非客户区边框，GPUI 自行摆放时按窗口矩形与客户区的
 /// 实测差值居中外扩（`calculate_window_rect`）。这里沿用同一算法，保证与 GPUI 摆放的窗口边缘对齐。
@@ -181,7 +182,12 @@ pub fn set_window_bounds(
     // Z 序标志与插入位置互补：带 SWP_NOZORDER 时系统忽略插入位置参数，占位值不被使用
     let (insert_after, z_flags) = match topmost {
         Some(true) => (HWND_TOPMOST, SET_WINDOW_POS_FLAGS(0)),
-        Some(false) => (HWND_NOTOPMOST, SET_WINDOW_POS_FLAGS(0)),
+        // 对本就不置顶的窗口，HWND_NOTOPMOST 不改变层叠位置，窗口会留在前台窗口后面：
+        // 先退出置顶，再用 HWND_TOP 提到普通窗口最前
+        Some(false) => {
+            set_window_topmost(hwnd, false);
+            (HWND_TOP, SET_WINDOW_POS_FLAGS(0))
+        }
         None => (HWND_TOPMOST, SWP_NOZORDER),
     };
     let (mut width_offset, mut height_offset) = (0, 0);

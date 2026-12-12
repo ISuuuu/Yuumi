@@ -4,12 +4,12 @@
 //! （例如同一元素重复设置悬停样式会触发 `hover style already set`），纯函数测试覆盖不到，
 //! 这里保证每种形态至少能画出来。
 
-use super::{AramDataWindow, AramDetailTab, AramRarityFilter, AramSortField};
+use super::{set_always_on_top, AramDataWindow, AramDetailTab, AramRarityFilter, AramSortField};
 use gpui::{
     point, px, size, AppContext, Context, Entity, ScrollHandle, TestAppContext, VisualTestContext,
 };
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use yuumi_core::aram_data::{
     AramChampionAugmentStat, AramChampionBuild, AramChampionDetail, AramChampionSummary,
     AramDataClient, AramItemGroup, AramItemInfo, AramLoadedDataset,
@@ -38,7 +38,6 @@ fn window_state(cx: &mut Context<AramDataWindow>) -> AramDataWindow {
         load_gen: 0,
         navigation_applied: false,
         detail_seq: 0,
-        always_on_top: true,
         list_scroll_handle: ScrollHandle::new(),
         detail_scroll_handle: ScrollHandle::new(),
     }
@@ -132,8 +131,13 @@ fn paint(
     );
 }
 
+/// 置顶状态是进程级全局量，读写它的测试必须串行
+static PIN_LOCK: Mutex<()> = Mutex::new(());
+
 #[gpui::test]
 fn renders_every_view_state_without_panicking(cx: &mut TestAppContext) {
+    // 末尾会切到未置顶形态画标题行
+    let _guard = PIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let cx = cx.add_empty_window();
     let view = cx.update(|_, cx| cx.new(window_state));
     let augments = vec![
@@ -216,8 +220,8 @@ fn renders_every_view_state_without_panicking(cx: &mut TestAppContext) {
     });
 
     // 返回英雄榜、标题行未置顶
-    paint(&view, cx, |view| {
-        view.show_detail_view = false;
-        view.always_on_top = false;
-    });
+    paint(&view, cx, |view| view.show_detail_view = false);
+    set_always_on_top(false);
+    paint(&view, cx, |_| {});
+    set_always_on_top(true);
 }

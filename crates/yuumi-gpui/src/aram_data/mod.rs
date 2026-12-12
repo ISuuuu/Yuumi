@@ -24,6 +24,7 @@ use gpui::{
     ScrollHandle, SharedString, Stateful, Styled, StyledImage, Window, WindowControlArea,
 };
 use std::cmp::Ordering;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use yuumi_core::aram_data::{
     resolve_api_url, AramChampionDetail, AramChampionSummary, AramDataClient, AramLoadedDataset,
@@ -37,6 +38,19 @@ const TITLE_LABEL: &str = "海克斯与出装推荐";
 
 /// 图片预热并发上限
 const PREWARM_CONCURRENCY: usize = 8;
+
+/// 推荐窗口是否置顶。记在进程级而不是窗口实体上（对照 YuumiX `AramDataWindowHost._isAlwaysOnTop`）：
+/// 点关闭会销毁窗口实体，重新打开时要沿用用户在图钉上的上次选择；默认置顶。
+static ALWAYS_ON_TOP: AtomicBool = AtomicBool::new(true);
+
+/// 推荐窗口当前是否置顶（创建、重新显示与图钉共用这一份状态）
+pub fn always_on_top() -> bool {
+    ALWAYS_ON_TOP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn set_always_on_top(pinned: bool) {
+    ALWAYS_ON_TOP.store(pinned, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// 屏幕上的物理像素矩形（与 Win32 `RECT` 一致：左上角含、右下角不含）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -352,8 +366,6 @@ pub struct AramDataWindow {
     navigation_applied: bool,
     /// 英雄详情请求序号：只有最新一次结果能落到界面
     detail_seq: u64,
-    /// 窗口是否置顶（默认置顶，标题行图钉切换）
-    always_on_top: bool,
     /// 英雄榜滚动位置（与详情区分开，返回英雄榜时保留原位置）
     list_scroll_handle: ScrollHandle,
     /// 详情滚动位置（每打开一个英雄回到顶部）
@@ -390,7 +402,6 @@ impl AramDataWindow {
             load_gen: 0,
             navigation_applied: false,
             detail_seq: 0,
-            always_on_top: true,
             list_scroll_handle: ScrollHandle::new(),
             detail_scroll_handle: ScrollHandle::new(),
         };
@@ -409,20 +420,6 @@ impl AramDataWindow {
             self.selected_champion_id = Some(champion_id);
             self.show_detail_view = true;
             self.load_dataset(Some(champion_id), false, cx);
-        }
-    }
-
-    /// 窗口当前是否置顶
-    pub fn always_on_top(&self) -> bool {
-        self.always_on_top
-    }
-
-    /// 热键呼出时恢复置顶（对照 YuumiX `ShowHoldPreview`）
-    pub fn restore_always_on_top(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.always_on_top {
-            self.always_on_top = true;
-            self.apply_topmost(window);
-            cx.notify();
         }
     }
 
@@ -645,14 +642,14 @@ impl AramDataWindow {
     }
 
     fn toggle_always_on_top(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.always_on_top = !self.always_on_top;
-        self.apply_topmost(window);
+        set_always_on_top(!always_on_top());
+        Self::apply_topmost(window);
         cx.notify();
     }
 
-    fn apply_topmost(&self, window: &mut Window) {
+    fn apply_topmost(window: &mut Window) {
         match platform::native_window_handle(window) {
-            Ok(hwnd) => platform::set_window_topmost(hwnd, self.always_on_top),
+            Ok(hwnd) => platform::set_window_topmost(hwnd, always_on_top()),
             Err(e) => log::warn!("[AramData] 未找到窗口 HWND，置顶状态未应用: {e}"),
         }
     }
@@ -661,7 +658,7 @@ impl AramDataWindow {
 
     /// 标题行：原生托管拖拽区 + 置顶图钉 + 关闭
     fn render_title_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let pinned = self.always_on_top;
+        let pinned = always_on_top();
         // 标题旁标注实际生效的显隐热键（设置变更后随浮窗重绘更新）
         let title = format!(
             "{TITLE_LABEL}（{}）",
