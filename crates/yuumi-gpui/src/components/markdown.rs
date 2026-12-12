@@ -213,7 +213,13 @@ pub fn render_markdown(md: &str) -> Vec<AnyElement> {
                                 .text_color(Theme::TEXT_MUTED())
                                 .child(marker_text),
                         )
-                        .child(inline_element(&parse_inline(&text), ix))
+                        // 正文须占据剩余宽度（min_w_0 解除弹性项的 min-content 下限），否则长行在 flex_row 里不会换行
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(inline_element(&parse_inline(&text), ix)),
+                        )
                         .into_any_element(),
                 );
             }
@@ -228,7 +234,12 @@ pub fn render_markdown(md: &str) -> Vec<AnyElement> {
                         .text_size(px(12.5))
                         .line_height(relative(1.5))
                         .text_color(Theme::TEXT_MUTED())
-                        .child(inline_element(&parse_inline(&text), ix))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(inline_element(&parse_inline(&text), ix)),
+                        )
                         .into_any_element(),
                 );
             }
@@ -318,6 +329,7 @@ fn inline_element(spans: &[InlineSpan], line_id: usize) -> AnyElement {
 mod tests {
     // 精确导入规避 gpui::test 宏遮蔽标准 #[test]（见 theme.rs 先例）
     use super::{parse_blocks, parse_inline, Block, InlineSpan, InlineStyle};
+    use gpui::{InteractiveElement, ParentElement, Styled};
 
     #[test]
     fn parse_blocks_covers_changelog_subset() {
@@ -408,6 +420,43 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// 列表项与引用都是 flex_row：正文若不占据剩余宽度，长行不会折行（公告弹窗里会横向溢出）
+    #[gpui::test]
+    fn long_line_blocks_wrap_in_narrow_container(cx: &mut gpui::TestAppContext) {
+        let text = "欢迎使用 Yuumi！这里是官方公告板，用于发布功能上新、重要提醒与维护通知。";
+        let cases = [
+            (format!("- {text}"), "列表项"),
+            (format!("> {text}"), "引用"),
+        ];
+        let cx = cx.add_empty_window();
+        for (src, label) in cases {
+            let _ = cx.draw(
+                gpui::point(gpui::px(0.), gpui::px(0.)),
+                gpui::size(gpui::px(120.), gpui::px(600.)),
+                |_, _| {
+                    super::render_markdown(&src).into_iter().fold(
+                        gpui::div()
+                            .w(gpui::px(120.))
+                            .flex()
+                            .flex_col()
+                            .debug_selector(|| "md-wrap".into()),
+                        |d, el| d.child(el),
+                    )
+                },
+            );
+            let bounds = cx
+                .debug_bounds("md-wrap")
+                .unwrap_or_else(|| panic!("{label} 未完成布局"));
+            // 单行行高 12.5 * 1.5 = 18.75px，能折行才可能超过两行
+            assert!(
+                bounds.size.height >= gpui::px(37.5),
+                "{} 未在容器宽度内折行: {:?}",
+                label,
+                bounds
+            );
+        }
     }
 
     #[test]
