@@ -42,7 +42,7 @@ impl MainWindow {
             cx.notify();
             return;
         }
-        let service = match update_service(&self.app_config) {
+        let service = match update_service(&self.app_config, false) {
             Ok(service) => service,
             Err(error) => {
                 if manual {
@@ -104,7 +104,7 @@ impl MainWindow {
         let Some(info) = self.f_update.info.clone() else {
             return;
         };
-        let service = match update_service(&self.app_config) {
+        let service = match update_service(&self.app_config, true) {
             Ok(service) => service,
             Err(error) => {
                 self.f_update.error = Some(error);
@@ -451,8 +451,23 @@ fn update_action(
 }
 
 fn release_client(config: &AppConfig) -> Result<reqwest::Client, String> {
+    // 清单与日志都是 KB 级响应，保留 30 秒总超时避免卡死。
+    build_release_client(config, Some(Duration::from_secs(30)))
+}
+
+/// 更新包（安装包约 8 MB、便携包约 10 MB）不能设总超时：慢网下 30 秒下不完，
+/// 中途会以 "error decoding response body" 的假解码错误失败。
+fn download_client(config: &AppConfig) -> Result<reqwest::Client, String> {
+    build_release_client(config, None)
+}
+
+fn build_release_client(
+    config: &AppConfig,
+    total_timeout: Option<Duration>,
+) -> Result<reqwest::Client, String> {
     let mut builder = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             let url = attempt.url();
             if attempt.previous().len() >= 10
@@ -466,6 +481,9 @@ fn release_client(config: &AppConfig) -> Result<reqwest::Client, String> {
             }
         }))
         .user_agent(concat!("Yuumi/", env!("CARGO_PKG_VERSION")));
+    if let Some(total) = total_timeout {
+        builder = builder.timeout(total);
+    }
     let addr = config.general.http_proxy_addr.trim();
     if config.general.enable_http_proxy && !addr.is_empty() {
         let url = if addr.contains("://") {
@@ -479,7 +497,7 @@ fn release_client(config: &AppConfig) -> Result<reqwest::Client, String> {
     builder.build().map_err(|_| "无法创建版本服务客户端".into())
 }
 
-fn update_service(config: &AppConfig) -> Result<UpdateService, String> {
+fn update_service(config: &AppConfig, download: bool) -> Result<UpdateService, String> {
     let (endpoint, key) = update::update_channel()?;
     let target = format!(
         "windows-{}{}",
@@ -490,8 +508,13 @@ fn update_service(config: &AppConfig) -> Result<UpdateService, String> {
             ""
         }
     );
+    let client = if download {
+        download_client(config)?
+    } else {
+        release_client(config)?
+    };
     Ok(UpdateService::new(
-        release_client(config)?,
+        client,
         endpoint,
         env!("CARGO_PKG_VERSION").into(),
         target,

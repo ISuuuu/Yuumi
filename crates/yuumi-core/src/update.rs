@@ -3,7 +3,7 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, path::Path, time::Duration};
+use std::{collections::HashMap, error::Error, path::Path, time::Duration};
 
 const MAX_PACKAGE: usize = 512 * 1024 * 1024;
 pub const RELEASES_URL: &str = "https://api.github.com/repos/ISuuuu/Yuumi/releases";
@@ -134,7 +134,7 @@ impl UpdateService {
             .map_err(|e| e.to_string())?
             .json()
             .await
-            .map_err(|e| format!("更新清单无效: {e}"))?;
+            .map_err(|e| format!("更新清单无效: {}", error_chain(&e)))?;
         let current = semver::Version::parse(self.current_version.trim_start_matches('v'))
             .map_err(|e| e.to_string())?;
         let version = semver::Version::parse(manifest.version.trim_start_matches('v'))
@@ -188,7 +188,7 @@ impl UpdateService {
         let mut stream = response.bytes_stream();
         let mut bytes = Vec::new();
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|e| e.to_string())?;
+            let chunk = chunk.map_err(|e| format!("更新包下载中断: {}", error_chain(&e)))?;
             if bytes.len().saturating_add(chunk.len()) > MAX_PACKAGE {
                 return Err("更新包超出大小限制".into());
             }
@@ -213,6 +213,19 @@ impl VerifiedUpdate {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
+}
+/// reqwest 的 `Display` 只给出 "error decoding response body" 这类笼统文案，
+/// 真正的原因（超时、连接重置、gzip 异常）藏在 source 链里。
+fn error_chain(error: &(dyn Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    for _ in 0..3 {
+        let Some(inner) = source else { break };
+        text.push_str(": ");
+        text.push_str(&inner.to_string());
+        source = inner.source();
+    }
+    text
 }
 fn verify(public_key: &str, signature: &str, bytes: &[u8]) -> Result<(), String> {
     // Tauri stores both minisign documents as base64-encoded text.
@@ -401,6 +414,35 @@ impl StagedInstaller {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn error_chain_keeps_underlying_reason() {
+        use std::fmt;
+        #[derive(Debug)]
+        struct Inner;
+        impl fmt::Display for Inner {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("connection reset")
+            }
+        }
+        impl Error for Inner {}
+        #[derive(Debug)]
+        struct Outer;
+        impl fmt::Display for Outer {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("error decoding response body")
+            }
+        }
+        impl Error for Outer {
+            fn source(&self) -> Option<&(dyn Error + 'static)> {
+                static INNER: Inner = Inner;
+                Some(&INNER)
+            }
+        }
+        assert_eq!(
+            error_chain(&Outer),
+            "error decoding response body: connection reset"
+        );
+    }
     #[test]
     fn verifies_minisign_and_rejects_modified_payload() {
         let key = STANDARD.encode("untrusted comment: minisign public key\nRWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3\n");
