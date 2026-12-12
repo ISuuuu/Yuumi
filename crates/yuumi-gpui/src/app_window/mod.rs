@@ -448,7 +448,7 @@ impl MainWindow {
         let own_matches = matches.clone();
         let own_stats = stats.clone();
 
-        Self {
+        let mut this = Self {
             titlebar: TitleBar::new(components::titlebar::APP_NAME),
             matches,
             stats,
@@ -504,7 +504,10 @@ impl MainWindow {
             toast_stack,
             current_game_cache: None,
             main_window_bounds: None,
-        }
+        };
+        // 版本更新后首次启动：默认展示一次公告
+        this.show_update_notice_once(cx);
+        this
     }
 
     /// 主窗 Toast 统一入口：所有业务反馈（成功/错误/警告/信息）都经这里入队

@@ -1,6 +1,6 @@
 // 主窗生命周期接线：LCU 领域事件分派、配置同步、独立窗口（板凳席 / OP.GG / 海克斯推荐）生命周期。
 use super::*;
-use crate::aram_data::{docked_rect, ScreenRect};
+use crate::aram_data::{always_on_top, docked_rect, restore_always_on_top, ScreenRect};
 use windows::Win32::Foundation::RECT;
 
 impl MainWindow {
@@ -816,6 +816,7 @@ impl MainWindow {
 
     /// 打开或显示海克斯推荐窗口，贴靠主窗右侧并保持同高；已存在（含被热键隐藏）时复用。
     /// 全程不激活窗口，避免对局中抢走游戏焦点；`force_topmost` 对应热键呼出，恢复置顶。
+    /// 其余入口的置顶与否取自图钉上的上次选择（进程内记忆），窗口关闭后重建也不丢。
     pub(super) fn open_aram_window(
         &mut self,
         champion_id: Option<i32>,
@@ -830,7 +831,7 @@ impl MainWindow {
                 if let Some(champion_id) = champion_id {
                     view.show_champion(champion_id, cx);
                 }
-                dock_and_show_aram_window(window, view.always_on_top());
+                dock_and_show_aram_window(window, always_on_top());
             });
             if shown.is_ok() {
                 self.aram_window = Some(handle);
@@ -839,6 +840,10 @@ impl MainWindow {
             log::warn!("[AramData] 推荐窗口句柄已失效，重新创建");
         }
 
+        // 窗口已被关闭：热键呼出同样恢复置顶，其余入口沿用图钉上的上次选择
+        if force_topmost {
+            restore_always_on_top();
+        }
         let proxy = self.opgg_proxy();
         let api_url = self.app_config.general.aram_data_api_url.clone();
         log::info!("[AramData] 创建海克斯推荐窗口 champId={champion_id:?}");
@@ -864,10 +869,10 @@ impl MainWindow {
 
         match cx.open_window(window_options, move |window, cx| {
             if let Ok(hwnd) = platform::native_window_handle(window) {
-                platform::set_window_topmost(hwnd, true);
+                platform::set_window_topmost(hwnd, always_on_top());
                 platform::set_window_rounded_corners(hwnd);
             }
-            dock_and_show_aram_window(window, true);
+            dock_and_show_aram_window(window, always_on_top());
             cx.new(move |cx| AramDataWindow::new(api_url, proxy, champion_id, cx))
         }) {
             Ok(handle) => self.aram_window = Some(handle),
@@ -1072,6 +1077,30 @@ impl MainWindow {
         })
         .detach();
         cx.notify();
+    }
+
+    /// 版本更新后首次启动时默认展示一次公告；展示后记录当前版本，后续启动不再弹出。
+    ///
+    /// 与手动打开公告不同，这里不启动 8 秒自动关闭计时，留给用户自行阅读并关闭。
+    pub(super) fn show_update_notice_once(&mut self, cx: &mut Context<Self>) {
+        const SEEN_VERSION_KEY: &str = "NoticeSeenVersion";
+        let current_version = env!("CARGO_PKG_VERSION");
+        let seen = self
+            .app_config
+            .other
+            .get(SEEN_VERSION_KEY)
+            .and_then(|value| value.as_str());
+        if seen == Some(current_version) {
+            return;
+        }
+
+        self.app_config.other.insert(
+            SEEN_VERSION_KEY.to_string(),
+            serde_json::Value::String(current_version.to_string()),
+        );
+        self.notice_popup_open = true;
+        self.fetch_notice(cx);
+        self.persist_config_silent(cx);
     }
 
     /// 真实拉取 GitHub 公告数据并更新状态

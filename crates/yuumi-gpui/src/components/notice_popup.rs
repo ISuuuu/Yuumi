@@ -81,7 +81,9 @@ pub fn notice_popup(
             .text_size(px(12.5))
             .text_color(Theme::TEXT_SECONDARY())
             .line_height(relative(1.4))
-            .child(display_content.to_string())
+            .children(crate::components::markdown::render_markdown(
+                display_content,
+            ))
             .into_any_element()
     };
 
