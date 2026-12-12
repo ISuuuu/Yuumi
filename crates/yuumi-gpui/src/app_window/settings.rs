@@ -120,6 +120,10 @@ impl MainWindow {
                 self.app_config.general.aram_data_hotkey = hotkey.clone();
                 services::aram_hotkey::update_hotkey(&hotkey);
                 self.persist_config(cx);
+                // 标题里的热键提示跟随设置刷新
+                if let Some(handle) = self.aram_window {
+                    let _ = handle.update(cx, |_view, _window, cx| cx.notify());
+                }
             }
             SettingsAction::DetectLolPath => {
                 // 对照 Vue B01/B02/B03

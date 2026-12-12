@@ -19,6 +19,8 @@ pub const MOD_SHIFT: u8 = 0x0004;
 /// 默认热键 `Alt+X`（未配置或配置无法解析时使用）
 const DEFAULT_MODIFIERS: u8 = MOD_ALT;
 const DEFAULT_VIRTUAL_KEY: u32 = 0x58;
+/// 默认热键的展示文案
+const DEFAULT_HOTKEY_LABEL: &str = "Alt+X";
 const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(35);
 
 const VK_SHIFT: u32 = 0x10;
@@ -46,6 +48,8 @@ static HOTKEY: Mutex<Hotkey> = Mutex::new(Hotkey {
     modifiers: DEFAULT_MODIFIERS,
     virtual_key: DEFAULT_VIRTUAL_KEY,
 });
+/// 当前生效热键的展示文案（用于窗口标题等界面提示）
+static HOTKEY_LABEL: Mutex<Option<String>> = Mutex::new(None);
 static THREAD_STARTED: Once = Once::new();
 static TOGGLE_REQUESTED: AtomicBool = AtomicBool::new(false);
 
@@ -93,19 +97,20 @@ fn default_hotkey() -> Hotkey {
     }
 }
 
-fn resolve_hotkey(hotkey: &str) -> Hotkey {
+/// 解析热键并给出展示文案：无法解析时回落默认热键，文案与实际生效热键保持一致
+fn resolve_hotkey(hotkey: &str) -> (Hotkey, &str) {
     let trimmed = hotkey.trim();
     if trimmed.is_empty() {
-        return default_hotkey();
+        return (default_hotkey(), DEFAULT_HOTKEY_LABEL);
     }
     match parse_hotkey(trimmed) {
         Some(parsed) => {
             log::info!("[AramHotkey] 全局显隐热键已启用：{trimmed}");
-            parsed
+            (parsed, trimmed)
         }
         None => {
             log::warn!("[AramHotkey] 无法解析热键配置：{trimmed}，回退为 Alt+X");
-            default_hotkey()
+            (default_hotkey(), DEFAULT_HOTKEY_LABEL)
         }
     }
 }
@@ -125,10 +130,22 @@ pub fn start(hotkey: &str) {
 
 /// 更新热键；未配置或无法解析时回落 `Alt+X`
 pub fn update_hotkey(hotkey: &str) {
-    let resolved = resolve_hotkey(hotkey);
+    let (resolved, label) = resolve_hotkey(hotkey);
     if let Ok(mut current) = HOTKEY.lock() {
         *current = resolved;
     }
+    if let Ok(mut current) = HOTKEY_LABEL.lock() {
+        *current = Some(label.to_string());
+    }
+}
+
+/// 当前生效热键的展示文案（未配置或无法解析时为 `Alt+X`）
+pub fn hotkey_label() -> String {
+    HOTKEY_LABEL
+        .lock()
+        .ok()
+        .and_then(|label| label.clone())
+        .unwrap_or_else(|| DEFAULT_HOTKEY_LABEL.to_string())
 }
 
 /// 取走一次「切换显隐」请求（无待处理请求时返回 false）

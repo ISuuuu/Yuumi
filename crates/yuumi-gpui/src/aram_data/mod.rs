@@ -662,6 +662,11 @@ impl AramDataWindow {
     /// 标题行：原生托管拖拽区 + 置顶图钉 + 关闭
     fn render_title_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let pinned = self.always_on_top;
+        // 标题旁标注实际生效的显隐热键（设置变更后随浮窗重绘更新）
+        let title = format!(
+            "{TITLE_LABEL}（{}）",
+            crate::services::aram_hotkey::hotkey_label()
+        );
         div()
             .flex()
             .flex_shrink_0()
@@ -692,7 +697,7 @@ impl AramDataWindow {
                             .text_size(px(12.8))
                             .font_weight(FontWeight::BOLD)
                             .text_color(Theme::TEXT_PRIMARY())
-                            .child(TITLE_LABEL),
+                            .child(title),
                     ),
             )
             .child(
