@@ -91,7 +91,8 @@ pub fn notice_popup(
         .id("notice-popup-toast")
         .occlude()
         .w(px(320.0))
-        .bg(Theme::CARD_BG())
+        // 公告弹窗为浮层，需比普通卡片更不透明，避免底层内容透出影响文字可读性
+        .bg(Theme::CARD_BG_HOVER())
         .border_1()
         .border_color(Theme::CARD_BORDER())
         .rounded(Theme::RADIUS_LG)
