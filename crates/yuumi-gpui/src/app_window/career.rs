@@ -178,6 +178,21 @@ impl MainWindow {
     /// 对照 Vue `useLoot`：所有批量动作都先做前置校验（数量、钥匙、精粹、英雄拥有状态），
     /// 校验通过才弹确认框，确认后在后台执行并逐条刷新进度面板。
     pub(super) fn apply_loot_action(&mut self, action: LootAction, cx: &mut Context<Self>) {
+        // 战利品写动作入口均需活跃 LCU 连接：对局中客户端已关闭时点击按钮直接拦截，
+        // 不再先弹出确认框 / 数量框；只读筛选、勾选与关闭弹窗照常放行
+        if loot_action_requires_lcu(&action)
+            && !matches!(self.connection_status, ConnectionStatus::Connected { .. })
+        {
+            self.career_view.loot_modal = None;
+            self.toast(
+                ToastKind::Warning,
+                self.lcu_unavailable_hint().to_string(),
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+
         match action {
             LootAction::ToggleDropdown(kind) => {
                 let slot = &mut self.career_view.loot_dropdown;
@@ -1126,4 +1141,79 @@ fn plan_reroll_ids(items: &[LootInventoryItem]) -> (Vec<String>, i32) {
         remaining += (list.len() % 3) as i32;
     }
     (ids, remaining)
+}
+
+/// 判断战利品动作是否依赖活跃 LCU 连接（写操作入口与确认执行返回 true，只读筛选 / 勾选 / 关弹窗返回 false）。
+/// 刻意穷举所有变体：后续新增动作时由编译器提醒明确归类，避免遗漏拦截。
+fn loot_action_requires_lcu(action: &LootAction) -> bool {
+    match action {
+        LootAction::OpenQuantity(_)
+        | LootAction::RequestSmartOpenAll
+        | LootAction::RequestDisenchant
+        | LootAction::RequestReroll
+        | LootAction::RequestUpgrade
+        | LootAction::Confirm(_) => true,
+        LootAction::ToggleDropdown(_)
+        | LootAction::CloseDropdown
+        | LootAction::SetType(_)
+        | LootAction::SetOwned(_)
+        | LootAction::SetValueBasis(_)
+        | LootAction::SetOperator(_)
+        | LootAction::SetValueInput(_)
+        | LootAction::ClearValueInput
+        | LootAction::ToggleSelect(_)
+        | LootAction::SelectAllFiltered
+        | LootAction::ClearSelection
+        | LootAction::CloseModal
+        | LootAction::CloseProgress => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loot_action_requires_lcu;
+    use crate::views::career::{
+        LootAction, LootDropdown, LootModal, LootOperator, LootOwnedFilter, LootTypeFilter,
+        LootValueBasis,
+    };
+    use yuumi_core::parsers::loot_actions::LootActionKind;
+
+    #[test]
+    fn loot_write_actions_require_lcu_while_read_only_actions_do_not() {
+        let confirm_modal = LootModal::Confirm {
+            action_kind: LootActionKind::Disenchant,
+            title: String::new(),
+            message: String::new(),
+            details: Vec::new(),
+        };
+
+        for action in [
+            LootAction::OpenQuantity(confirm_modal.clone()),
+            LootAction::RequestSmartOpenAll,
+            LootAction::RequestDisenchant,
+            LootAction::RequestReroll,
+            LootAction::RequestUpgrade,
+            LootAction::Confirm(confirm_modal),
+        ] {
+            assert!(loot_action_requires_lcu(&action));
+        }
+
+        for action in [
+            LootAction::ToggleDropdown(LootDropdown::Type),
+            LootAction::CloseDropdown,
+            LootAction::SetType(LootTypeFilter::All),
+            LootAction::SetOwned(LootOwnedFilter::All),
+            LootAction::SetValueBasis(LootValueBasis::Disenchant),
+            LootAction::SetOperator(LootOperator::Ge),
+            LootAction::SetValueInput("100".to_string()),
+            LootAction::ClearValueInput,
+            LootAction::ToggleSelect("CHAMPION_1".to_string()),
+            LootAction::SelectAllFiltered,
+            LootAction::ClearSelection,
+            LootAction::CloseModal,
+            LootAction::CloseProgress,
+        ] {
+            assert!(!loot_action_requires_lcu(&action));
+        }
+    }
 }
