@@ -234,6 +234,8 @@ pub struct LiveLcuService {
     game_info: Arc<RwLock<Option<Arc<LiveGameInfo>>>>,
     /// 当前 gameflow 阶段
     current_phase: Arc<RwLock<String>>,
+    /// 本轮选人已确认的地图阵营（仅缓存 pin-drop 结果，进入新选人时清空）
+    champ_select_side: Arc<RwLock<Option<MapSide>>>,
     /// 对局信息拉取任务（防抖用）
     game_info_task: Arc<RwLock<Option<JoinHandle<()>>>>,
     /// 对局结算后的生涯战绩刷新任务（同一局只调度一次）
@@ -282,6 +284,7 @@ impl LiveLcuService {
             recent_matches: Arc::new(RwLock::new(Vec::new())),
             game_info: Arc::new(RwLock::new(None)),
             current_phase: Arc::new(RwLock::new("None".to_string())),
+            champ_select_side: Arc::new(RwLock::new(None)),
             game_info_task: Arc::new(RwLock::new(None)),
             career_refresh_task: Arc::new(RwLock::new(None)),
             last_game_info_key: Arc::new(RwLock::new(String::new())),
@@ -1088,6 +1091,7 @@ impl LiveLcuService {
         *self.last_game_info_key.write().await = String::new();
         *self.recent_matches.write().await = Vec::new();
         *self.current_phase.write().await = "None".to_string();
+        *self.champ_select_side.write().await = None;
 
         // 关闭 Agent Worker：先取出（释放锁）再带超时等待，避免跨 await 持锁
         let runtime = { self.agent_runtime.write().await.take() };
@@ -1129,6 +1133,8 @@ impl LiveLcuService {
                     // 新一轮对局：清空玩家数据缓存与落盘快照，避免复用上一局拉到的战绩与段位
                     clear_player_data_cache();
                     LiveGameInfo::clear_cache();
+                    // 阵营缓存按选人轮次隔离，避免新对局沿用上一局的蓝/红方判定
+                    *self.champ_select_side.write().await = None;
                 }
                 let phase = GamePhase::from(phase_str.as_str());
                 *self.current_phase.write().await = phase_str.clone();
@@ -1781,24 +1787,22 @@ impl LiveLcuService {
 
         let mut source = match phase {
             "ChampSelect" => {
-                // 同一轮选人的阵营不会变，判定出来后直接沿用，避免每次刷新都查 pin-drop
-                let known_side = self
-                    .game_info
-                    .read()
-                    .await
-                    .as_ref()
-                    .filter(|g| g.phase == "ChampSelect")
-                    .and_then(|g| g.user_side);
+                // 同一轮选人的阵营不会变：仅沿用本轮缓存，避免跨局复用上一局或选人结束时残留的阵营
+                let known_side = *self.champ_select_side.read().await;
                 let pin_side = match known_side {
                     Some(side) => Some(side),
                     None => {
                         let side = fetch_pin_drop_side(&client).await;
-                        if side.is_some() {
+                        let side = if side.is_some() {
                             side
                         } else {
                             sleep(Duration::from_millis(400)).await;
                             fetch_pin_drop_side(&client).await
+                        };
+                        if let Some(side) = side {
+                            *self.champ_select_side.write().await = Some(side);
                         }
+                        side
                     }
                 };
                 match client.get("/lol-champ-select/v1/session").await {
