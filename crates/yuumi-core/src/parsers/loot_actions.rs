@@ -172,17 +172,34 @@ fn is_openable_loot(loot_type: &str, loot_id: &str) -> bool {
                 || is_key_fragment_loot_id(loot_id)))
 }
 
-/// 从配方槽位中查找钥匙槽位，返回 (key_loot_id, need_key)
-fn find_key_slot_loot_id(recipe: &Value) -> Option<String> {
-    let slots = recipe.get("slots").and_then(|v| v.as_array())?;
-    if slots.len() <= 1 {
-        return None;
+/// 未从槽位中拿到具体钥匙 ID 时的兜底钥匙 ID（账号持有 0 把钥匙时 LCU 会返回空 `lootIds`）
+fn default_key_loot_id(loot_id: &str) -> String {
+    if loot_id.eq_ignore_ascii_case("CHEST_premium") {
+        "MATERIAL_key_premium".to_string()
+    } else {
+        "MATERIAL_key".to_string()
     }
-    let key_slot = slots.iter().find(|slot| {
+}
+
+/// 从配方槽位解析是否需要钥匙及对应的钥匙 lootId。
+///
+/// LCU 的 `slots[].lootIds` 仅列出玩家**当前库存中**满足该槽位的材料 ID：
+/// 当账号持有 0 把钥匙时，`CHEST_promotion` / `CHEST_champion_mastery` 等需钥匙宝箱的
+/// 第二个槽位返回 `{"lootIds": [], "quantity": 1, "slotNumber": 1}`。因此多槽位且存在
+/// 未填充的额外槽位时，也必须识别为需要钥匙并兜底对应的钥匙 ID。
+fn resolve_recipe_key_requirement(recipe: &Value, loot_id: &str) -> (bool, Option<String>) {
+    let Some(slots) = recipe.get("slots").and_then(|v| v.as_array()) else {
+        return (false, None);
+    };
+    if slots.len() <= 1 {
+        return (false, None);
+    }
+
+    if let Some(key_slot) = slots.iter().find(|slot| {
         if let Some(loot_ids) = slot.get("lootIds").and_then(|v| v.as_array()) {
             if loot_ids.iter().any(|id| {
                 id.as_str()
-                    .is_some_and(|s| s.to_lowercase().contains("key"))
+                    .is_some_and(|s| s.to_ascii_lowercase().contains("key"))
             }) {
                 return true;
             }
@@ -190,27 +207,58 @@ fn find_key_slot_loot_id(recipe: &Value) -> Option<String> {
         slot.get("slotRules")
             .and_then(|sr| sr.get("queryValue"))
             .and_then(|qv| qv.as_str())
-            .is_some_and(|q| q.to_lowercase().contains("key"))
-    })?;
-
-    let from_loot_ids = key_slot
-        .get("lootIds")
-        .and_then(|v| v.as_array())
-        .and_then(|ids| {
-            ids.iter().find_map(|id| {
-                id.as_str()
-                    .filter(|s| s.to_lowercase().contains("key"))
-                    .map(|s| s.to_string())
-            })
+            .is_some_and(|q| q.to_ascii_lowercase().contains("key"))
+    }) {
+        let from_loot_ids = key_slot
+            .get("lootIds")
+            .and_then(|v| v.as_array())
+            .and_then(|ids| {
+                ids.iter().find_map(|id| {
+                    id.as_str()
+                        .filter(|s| s.to_ascii_lowercase().contains("key"))
+                        .map(|s| s.to_string())
+                })
+            });
+        let kid = from_loot_ids.or_else(|| {
+            key_slot
+                .get("slotRules")
+                .and_then(|sr| sr.get("queryValue"))
+                .and_then(|qv| qv.as_str())
+                .map(|s| s.to_string())
         });
-    if from_loot_ids.is_some() {
-        return from_loot_ids;
+        return (true, kid.or_else(|| Some(default_key_loot_id(loot_id))));
     }
-    key_slot
-        .get("slotRules")
-        .and_then(|sr| sr.get("queryValue"))
-        .and_then(|qv| qv.as_str())
-        .map(|s| s.to_string())
+
+    // 多槽位但玩家缺少第二槽位材料（lootIds 为空且无 slotRules）→ 需要钥匙
+    let has_empty_extra_slot = slots.iter().enumerate().any(|(idx, slot)| {
+        let is_primary_slot = idx == 0
+            || slot
+                .get("lootIds")
+                .and_then(|v| v.as_array())
+                .is_some_and(|ids| {
+                    ids.iter()
+                        .any(|id| id.as_str().is_some_and(|s| s.eq_ignore_ascii_case(loot_id)))
+                });
+        if is_primary_slot {
+            return false;
+        }
+        let has_no_loot_ids = slot
+            .get("lootIds")
+            .and_then(|v| v.as_array())
+            .is_none_or(|ids| ids.is_empty());
+        let has_no_rule = slot
+            .get("slotRules")
+            .and_then(|sr| sr.get("queryValue"))
+            .and_then(|qv| qv.as_str())
+            .is_none_or(|q| q.is_empty());
+        has_no_loot_ids && has_no_rule
+    });
+
+    if has_empty_extra_slot {
+        (true, Some(default_key_loot_id(loot_id)))
+    } else {
+        (false, None)
+    }
 }
 
 /// 拉取当前账号可开启的战利品（含真实配方名、是否需要钥匙、钥匙持有量）
@@ -287,24 +335,36 @@ pub async fn fetch_openable_loots(client: &LcuClient) -> Result<Vec<OpenableLoot
                     .get("recipeName")
                     .and_then(|v| v.as_str())?
                     .to_string();
-                let key_loot_id = find_key_slot_loot_id(recipe);
+                let (need_key, key_loot_id) = resolve_recipe_key_requirement(recipe, &loot_id);
                 let key_count = key_loot_id
                     .as_deref()
                     .and_then(|id| counts.get(id).copied())
                     .unwrap_or(0);
                 let key_name = key_loot_id.as_deref().map(|id| {
-                    all.iter()
+                    let raw = all
+                        .iter()
                         .find(|item| item.get("lootId").and_then(|v| v.as_str()) == Some(id))
-                        .and_then(|item| item.get("itemDesc").and_then(|v| v.as_str()))
-                        .filter(|s| !s.is_empty())
-                        .map(|s| s.to_string())
-                        .unwrap_or_else(|| {
-                            if id.to_lowercase().contains("premium") {
-                                "杰作钥匙".to_string()
-                            } else {
-                                "海克斯科技钥匙".to_string()
-                            }
+                        .and_then(|item| {
+                            item.get("localizedName")
+                                .and_then(|v| v.as_str())
+                                .filter(|s| !s.is_empty())
+                                .or_else(|| {
+                                    item.get("itemDesc")
+                                        .and_then(|v| v.as_str())
+                                        .filter(|s| !s.is_empty())
+                                })
                         })
+                        .unwrap_or("");
+                    let normalized = super::loot::normalize_loot_name(id, raw);
+                    if normalized == id {
+                        if id.to_ascii_lowercase().contains("premium") {
+                            "杰作钥匙".to_string()
+                        } else {
+                            "海克斯科技钥匙".to_string()
+                        }
+                    } else {
+                        normalized
+                    }
                 });
 
                 Some(OpenableLoot {
@@ -312,7 +372,7 @@ pub async fn fetch_openable_loots(client: &LcuClient) -> Result<Vec<OpenableLoot
                     name,
                     count,
                     recipe_name,
-                    need_key: key_loot_id.is_some(),
+                    need_key,
                     key_loot_id,
                     key_count,
                     key_name,
@@ -447,7 +507,7 @@ pub async fn redeem_loot(client: &LcuClient, loot_id: &str, count: i32) -> Resul
 
 // ───────────────────────── 进度构造辅助 ─────────────────────────
 
-/// 从 craft 响应里提取奖励描述（added[].playerLoot.itemDesc / lootId）
+/// 从 craft 响应里提取奖励描述（added[].playerLoot.localizedName / itemDesc / lootId）
 fn extract_reward(detail: &Value) -> String {
     let Some(added) = detail.get("added").and_then(|v| v.as_array()) else {
         return String::new();
@@ -455,14 +515,21 @@ fn extract_reward(detail: &Value) -> String {
     let names: Vec<String> = added
         .iter()
         .filter_map(|x| {
-            let pl = x.get("playerLoot");
-            pl.and_then(|p| p.get("itemDesc"))
+            let pl = x.get("playerLoot")?;
+            let loot_id = pl.get("lootId").and_then(|d| d.as_str()).unwrap_or("");
+            let raw = pl
+                .get("localizedName")
                 .and_then(|d| d.as_str())
                 .filter(|s| !s.is_empty())
-                .or_else(|| pl.and_then(|p| p.get("lootId")).and_then(|d| d.as_str()))
-                .map(|s| s.to_string())
+                .or_else(|| {
+                    pl.get("itemDesc")
+                        .and_then(|d| d.as_str())
+                        .filter(|s| !s.is_empty())
+                })
+                .unwrap_or(loot_id);
+            let name = super::loot::normalize_loot_name(loot_id, raw);
+            (!name.is_empty()).then_some(name)
         })
-        .filter(|s| !s.is_empty())
         .collect();
     if names.is_empty() {
         String::new()
@@ -822,5 +889,119 @@ mod tests {
     fn smart_open_skips_when_out_of_keys() {
         let openables = vec![openable("CHEST_generic", true, 3, Some("MATERIAL_key"), 0)];
         assert!(build_smart_open_batches(&openables, 0).is_empty());
+    }
+
+    #[test]
+    fn recipe_with_empty_second_slot_still_requires_key() {
+        // 真实 LCU 载荷：账号持有 0 把钥匙时，slots[1].lootIds 为空数组
+        let promotion_recipe = serde_json::json!({
+            "recipeName": "CHEST_promotion_OPEN",
+            "slots": [
+                { "lootIds": ["CHEST_promotion"], "quantity": 1, "slotNumber": 0, "tags": "" },
+                { "lootIds": [], "quantity": 1, "slotNumber": 1, "tags": "" }
+            ]
+        });
+        let mastery_recipe = serde_json::json!({
+            "recipeName": "CHEST_champion_mastery_OPEN",
+            "slots": [
+                { "lootIds": ["CHEST_champion_mastery"], "quantity": 1, "slotNumber": 0, "tags": "" },
+                { "lootIds": [], "quantity": 1, "slotNumber": 1, "tags": "" }
+            ]
+        });
+
+        assert_eq!(
+            resolve_recipe_key_requirement(&promotion_recipe, "CHEST_promotion"),
+            (true, Some("MATERIAL_key".to_string()))
+        );
+        assert_eq!(
+            resolve_recipe_key_requirement(&mastery_recipe, "CHEST_champion_mastery"),
+            (true, Some("MATERIAL_key".to_string()))
+        );
+    }
+
+    #[test]
+    fn recipe_key_requirement_covers_explicit_key_legacy_rules_and_no_key() {
+        let with_key = serde_json::json!({
+            "recipeName": "CHEST_champion_mastery_OPEN",
+            "slots": [
+                { "lootIds": ["CHEST_champion_mastery"], "quantity": 1, "slotNumber": 0 },
+                { "lootIds": ["MATERIAL_key"], "quantity": 1, "slotNumber": 1 }
+            ]
+        });
+        assert_eq!(
+            resolve_recipe_key_requirement(&with_key, "CHEST_champion_mastery"),
+            (true, Some("MATERIAL_key".to_string()))
+        );
+
+        let legacy_rule = serde_json::json!({
+            "recipeName": "CHEST_premium_OPEN",
+            "slots": [
+                { "lootIds": ["CHEST_premium"], "quantity": 1, "slotNumber": 0 },
+                { "slotRules": { "queryValue": "MATERIAL_key_premium" } }
+            ]
+        });
+        assert_eq!(
+            resolve_recipe_key_requirement(&legacy_rule, "CHEST_premium"),
+            (true, Some("MATERIAL_key_premium".to_string()))
+        );
+
+        let single_slot = serde_json::json!({
+            "recipeName": "MATERIAL_key_fragment_forge",
+            "slots": [
+                { "lootIds": ["MATERIAL_key_fragment"], "quantity": 3, "slotNumber": 0 }
+            ]
+        });
+        assert_eq!(
+            resolve_recipe_key_requirement(&single_slot, "MATERIAL_key_fragment"),
+            (false, None)
+        );
+
+        let non_key_extra_slot = serde_json::json!({
+            "recipeName": "SHARD_UPGRADE",
+            "slots": [
+                { "lootIds": ["CHAMPION_RENTAL_1"], "quantity": 1, "slotNumber": 0 },
+                { "lootIds": ["CURRENCY_champion"], "quantity": 1000, "slotNumber": 1 }
+            ]
+        });
+        assert_eq!(
+            resolve_recipe_key_requirement(&non_key_extra_slot, "CHAMPION_RENTAL_1"),
+            (false, None)
+        );
+    }
+
+    #[test]
+    fn smart_open_uses_fallback_key_id_after_forging_fragments() {
+        let promotion_recipe = serde_json::json!({
+            "recipeName": "CHEST_promotion_OPEN",
+            "slots": [
+                { "lootIds": ["CHEST_promotion"], "quantity": 1, "slotNumber": 0 },
+                { "lootIds": [], "quantity": 1, "slotNumber": 1 }
+            ]
+        });
+        let (need_key, key_loot_id) =
+            resolve_recipe_key_requirement(&promotion_recipe, "CHEST_promotion");
+        let openables = vec![
+            openable("MATERIAL_key_fragment", false, 3, None, 0),
+            openable("CHEST_promotion", need_key, 1, key_loot_id.as_deref(), 0),
+        ];
+        let batches = build_smart_open_batches(&openables, 0);
+        assert_eq!(batches.len(), 2);
+        assert_eq!(batches[0].loot_id, "MATERIAL_key_fragment");
+        assert_eq!(batches[1].loot_id, "CHEST_promotion");
+        assert_eq!(
+            batches[1].ingredients,
+            vec!["CHEST_promotion".to_string(), "MATERIAL_key".to_string()]
+        );
+    }
+
+    #[test]
+    fn extract_reward_normalizes_chinese_loot_names() {
+        let detail = serde_json::json!({
+            "added": [
+                { "playerLoot": { "lootId": "CHEST_promotion", "itemDesc": "" } },
+                { "playerLoot": { "lootId": "MATERIAL_key_fragment", "itemDesc": "MATERIAL_key_fragment" } }
+            ]
+        });
+        assert_eq!(extract_reward(&detail), "宝箱, 钥匙碎片");
     }
 }

@@ -140,26 +140,70 @@ async fn fetch_owned_store_ids(client: &LcuClient) -> OwnedStoreIds {
     owned
 }
 
+/// 已知战利品 ID 的中文兜底名称（对照 Vue `getLootDisplayName` 与国服 `rcp-fe-lol-loot` 词条）
+fn known_loot_chinese_name(id: &str) -> Option<&'static str> {
+    if id.eq_ignore_ascii_case("CHEST_promotion")
+        || id.eq_ignore_ascii_case("CHEST_day_one")
+        || id.eq_ignore_ascii_case("CHEST_new_player")
+    {
+        return Some("宝箱");
+    }
+    if id.eq_ignore_ascii_case("CHEST_champion_mastery")
+        || id.eq_ignore_ascii_case("CHEST_generic")
+        || id.eq_ignore_ascii_case("CHEST_hextech")
+    {
+        return Some("海克斯科技宝箱");
+    }
+    if id.eq_ignore_ascii_case("CHEST_premium") || id.eq_ignore_ascii_case("CHEST_224") {
+        return Some("杰作宝箱");
+    }
+    if id.eq_ignore_ascii_case("CHEST_128") {
+        return Some("英雄魔法引擎");
+    }
+    if id.eq_ignore_ascii_case("CHEST_129") {
+        return Some("荣耀英雄魔法引擎");
+    }
+    if id.eq_ignore_ascii_case("CHEST_687") {
+        return Some("英雄成就宝箱");
+    }
+    if id.eq_ignore_ascii_case("CHEST_688") {
+        return Some("优质级英雄成就宝箱");
+    }
+    if id.eq_ignore_ascii_case("MATERIAL_key_fragment") {
+        return Some("钥匙碎片");
+    }
+    if id.eq_ignore_ascii_case("MATERIAL_key") {
+        return Some("海克斯科技钥匙");
+    }
+    if id.eq_ignore_ascii_case("MATERIAL_key_premium") {
+        return Some("杰作钥匙");
+    }
+    if id.eq_ignore_ascii_case("CURRENCY_mythic") {
+        return Some("神话精萃");
+    }
+    None
+}
+
 /// 名称归一（Vue `getLootDisplayName` / `get_loot_inventory` 的兜底文案）
 pub(crate) fn normalize_loot_name(loot_id: &str, name: &str) -> String {
+    let trimmed_id = loot_id.trim();
     let trimmed = name.trim();
-    if trimmed == "MATERIAL_key_fragment" || trimmed.eq_ignore_ascii_case("MATERIAL_key_fragment") {
-        return "钥匙碎片".to_string();
+
+    if let Some(zh) = known_loot_chinese_name(trimmed) {
+        return zh.to_string();
     }
-    if trimmed == "MATERIAL_key" || trimmed.eq_ignore_ascii_case("MATERIAL_key") {
-        return "海克斯科技钥匙".to_string();
-    }
-    if trimmed == "MATERIAL_key_premium" || trimmed.eq_ignore_ascii_case("MATERIAL_key_premium") {
-        return "杰作钥匙".to_string();
-    }
-    if trimmed.eq_ignore_ascii_case("chest_128") {
-        return "英雄魔法引擎".to_string();
-    }
-    if trimmed.eq_ignore_ascii_case("chest_129") {
-        return "荣耀英雄魔法引擎".to_string();
-    }
-    if trimmed.is_empty() {
-        return loot_id.to_string();
+    if (trimmed.is_empty() || trimmed.eq_ignore_ascii_case(trimmed_id)) && !trimmed_id.is_empty() {
+        if let Some(zh) = known_loot_chinese_name(trimmed_id) {
+            return zh.to_string();
+        }
+        let upper_id = trimmed_id.to_ascii_uppercase();
+        if upper_id.contains("ORB") {
+            return "法球".to_string();
+        }
+        if upper_id.contains("CAPSULE") {
+            return "引擎/胶囊".to_string();
+        }
+        return trimmed_id.to_string();
     }
     trimmed.to_string()
 }
@@ -326,4 +370,74 @@ pub async fn fetch_loot_summary(
     }
 
     Ok((essences, items))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_loot_name;
+
+    #[test]
+    fn normalize_known_chests_and_keys_to_chinese() {
+        assert_eq!(normalize_loot_name("CHEST_promotion", ""), "宝箱");
+        assert_eq!(
+            normalize_loot_name("CHEST_promotion", "CHEST_promotion"),
+            "宝箱"
+        );
+        assert_eq!(
+            normalize_loot_name("CHEST_champion_mastery", ""),
+            "海克斯科技宝箱"
+        );
+        assert_eq!(
+            normalize_loot_name("CHEST_champion_mastery", "CHEST_champion_mastery"),
+            "海克斯科技宝箱"
+        );
+        assert_eq!(
+            normalize_loot_name("CHEST_generic", "CHEST_generic"),
+            "海克斯科技宝箱"
+        );
+        assert_eq!(
+            normalize_loot_name("CHEST_hextech", "chest_hextech"),
+            "海克斯科技宝箱"
+        );
+        assert_eq!(normalize_loot_name("CHEST_premium", ""), "杰作宝箱");
+        assert_eq!(normalize_loot_name("CHEST_224", "CHEST_224"), "杰作宝箱");
+        assert_eq!(
+            normalize_loot_name("CHEST_128", "chest_128"),
+            "英雄魔法引擎"
+        );
+        assert_eq!(
+            normalize_loot_name("CHEST_129", "chest_129"),
+            "荣耀英雄魔法引擎"
+        );
+        assert_eq!(
+            normalize_loot_name("MATERIAL_key_fragment", "MATERIAL_key_fragment"),
+            "钥匙碎片"
+        );
+        assert_eq!(
+            normalize_loot_name("MATERIAL_key", "MATERIAL_key"),
+            "海克斯科技钥匙"
+        );
+        assert_eq!(
+            normalize_loot_name("MATERIAL_key_premium", "MATERIAL_key_premium"),
+            "杰作钥匙"
+        );
+        assert_eq!(
+            normalize_loot_name("CURRENCY_mythic", "CURRENCY_mythic"),
+            "神话精萃"
+        );
+    }
+
+    #[test]
+    fn normalize_preserves_localized_name_and_falls_back_by_category() {
+        assert_eq!(
+            normalize_loot_name("CHEST_999_ORB", "玉剑传说2024法球"),
+            "玉剑传说2024法球"
+        );
+        assert_eq!(
+            normalize_loot_name("CHEST_999_ORB", "CHEST_999_ORB"),
+            "法球"
+        );
+        assert_eq!(normalize_loot_name("CHEST_999_CAPSULE", ""), "引擎/胶囊");
+        assert_eq!(normalize_loot_name("UNKNOWN_LOOT", ""), "UNKNOWN_LOOT");
+    }
 }
