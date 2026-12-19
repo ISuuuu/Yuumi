@@ -7,8 +7,8 @@ impl MainWindow {
     pub(super) fn handle_live_event(&mut self, event: LiveLcuEvent, cx: &mut Context<Self>) {
         match event {
             LiveLcuEvent::ConnectionChanged(status) => {
-                let was_connected =
-                    matches!(self.connection_status, ConnectionStatus::Connected { .. });
+                // 已连接或对局中客户端暂时关闭：之后真正断开时同样要回首页
+                let was_in_session = self.connection_status.has_session();
                 if let ConnectionStatus::Connected { summoner, .. } = &status {
                     if let Some(s) = summoner.as_ref() {
                         let is_new_account = self
@@ -116,7 +116,7 @@ impl MainWindow {
                     // 客户端断开：收起工具箱所有卡片
                     self.tools_view.open_cards.clear();
                     // 客户端断开连接时自动返回首页（对照 Vue 行为）
-                    if was_connected {
+                    if was_in_session {
                         self.switch_route(Route::Home, cx);
                     }
                     if !self.app_config.functions.enable_reserve_gameinfo {
@@ -127,6 +127,8 @@ impl MainWindow {
                     // 对局中客户端已关闭（「在游戏期间关闭客户端」）：对局看板、生涯与查询页的
                     // 已有数据原样保留，不回首页；只收起依赖实时 LCU 的工具箱卡片
                     self.tools_view.open_cards.clear();
+                    // 挂起会中止在途的对局信息拉取：复位加载态，避免对局信息页一直停在「正在读取」
+                    self.game_info_loading = false;
                 }
                 self.connection_status = status;
                 if self.current_route == Route::Tft {
@@ -960,10 +962,15 @@ impl MainWindow {
 
     /// LCU 不可用时的提示文案：区分「客户端未启动」与「对局期间客户端已关闭」
     pub(super) fn lcu_unavailable_hint(&self) -> &'static str {
+        self.lcu_hint_or(crate::i18n::t("common.lcuNotConnected"))
+    }
+
+    /// 对局期间客户端已关闭时给出该原因，否则沿用调用方的默认文案（供带具体语境的入口复用）
+    pub(super) fn lcu_hint_or(&self, default: &'static str) -> &'static str {
         if self.connection_status.is_in_game_client_closed() {
             crate::i18n::t("common.clientClosedInGame")
         } else {
-            crate::i18n::t("common.lcuNotConnected")
+            default
         }
     }
 
@@ -983,11 +990,7 @@ impl MainWindow {
         cx.spawn(async move |entity, cx| {
             let Some(client) = live.get_client().await else {
                 let _ = entity.update(cx, |this, cx| {
-                    this.toast(
-                        ToastKind::Warning,
-                        crate::i18n::t("common.lcuNotConnected"),
-                        cx,
-                    );
+                    this.toast(ToastKind::Warning, this.lcu_unavailable_hint(), cx);
                 });
                 return;
             };
@@ -998,11 +1001,7 @@ impl MainWindow {
                 Ok(serde_json::Value::String(p)) => p,
                 _ => {
                     let _ = entity.update(cx, |this, cx| {
-                        this.toast(
-                            ToastKind::Warning,
-                            crate::i18n::t("common.lcuNotConnected"),
-                            cx,
-                        )
+                        this.toast(ToastKind::Warning, this.lcu_unavailable_hint(), cx)
                     });
                     return;
                 }

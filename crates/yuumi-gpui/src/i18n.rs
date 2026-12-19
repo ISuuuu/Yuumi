@@ -115,6 +115,7 @@ static LANG_ZH_CN: &[(&str, &str)] = &[
         "common.clientClosedInGameSearch",
         "客户端已在游戏期间关闭，对局结束前无法按昵称搜索",
     ),
+    ("common.loadMoreMatchesFailed", "加载更多对局失败，请重试"),
     ("common.save", "保存"),
     ("common.refresh", "刷新"),
     // ─── 设置页 ───
@@ -322,6 +323,7 @@ static LANG_ZH_TW: &[(&str, &str)] = &[
         "common.clientClosedInGameSearch",
         "客戶端已在遊戲期間關閉，對局結束前無法依暱稱搜尋",
     ),
+    ("common.loadMoreMatchesFailed", "載入更多對局失敗，請重試"),
     ("common.save", "保存"),
     ("common.refresh", "刷新"),
     // ─── 设置页 ───
@@ -531,6 +533,10 @@ static LANG_EN_US: &[(&str, &str)] = &[
     (
         "common.clientClosedInGameSearch",
         "Client closed during the game; searching by name is unavailable until the match ends",
+    ),
+    (
+        "common.loadMoreMatchesFailed",
+        "Failed to load more matches, please retry",
     ),
     ("common.save", "Save"),
     ("common.refresh", "Refresh"),

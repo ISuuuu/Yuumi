@@ -6,11 +6,7 @@ impl MainWindow {
     pub(super) fn handle_tools_action(&mut self, action: ToolsAction, cx: &mut Context<Self>) {
         if !matches!(self.connection_status, ConnectionStatus::Connected { .. }) {
             // 未连接状态下所有卡片均不能点击展开，所有功能均不能点击设置
-            self.toast(
-                ToastKind::Warning,
-                crate::i18n::t("common.lcuNotConnected"),
-                cx,
-            );
+            self.toast(ToastKind::Warning, self.lcu_unavailable_hint(), cx);
             return;
         }
 

@@ -46,6 +46,15 @@ pub enum OpggTab {
     Build,
 }
 
+/// LCU 不可用时应用符文 / 出装的提示：区分「客户端未启动」与「对局期间客户端已关闭」
+fn lcu_unavailable_hint(service: &LiveLcuService) -> String {
+    if service.status.borrow().is_in_game_client_closed() {
+        crate::i18n::t("common.clientClosedInGame").to_string()
+    } else {
+        "未连接到英雄联盟客户端".to_string()
+    }
+}
+
 /// OP.GG 独立窗口
 pub struct OpggWindow {
     filter: FilterState,
@@ -335,9 +344,10 @@ impl OpggWindow {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let Some(client) = service.get_client().await else {
+                let hint = lcu_unavailable_hint(&service);
                 let _ = this.update(cx, |view, cx| {
                     view.applying_rune = false;
-                    view.show_toast("未连接到英雄联盟客户端".to_string(), false, cx);
+                    view.show_toast(hint, false, cx);
                 });
                 return;
             };
@@ -407,9 +417,10 @@ impl OpggWindow {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let Some(client) = service.get_client().await else {
+                let hint = lcu_unavailable_hint(&service);
                 let _ = this.update(cx, |view, cx| {
                     view.applying_items = false;
-                    view.show_toast("未连接到英雄联盟客户端".to_string(), false, cx);
+                    view.show_toast(hint, false, cx);
                 });
                 return;
             };

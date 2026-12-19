@@ -433,7 +433,9 @@ impl MainWindow {
                 if this.search_view.select_request_id == req_id {
                     log::warn!("[MainWindow] 对局详情拉取失败: game_id={}", game_id);
                     this.search_view.is_loading_detail = false;
-                    this.search_view.detail_error = Some("获取对局详情失败，请重试".to_string());
+                    // 对局中客户端已关闭时说明原因，而不是笼统提示重试
+                    this.search_view.detail_error =
+                        Some(this.lcu_hint_or("获取对局详情失败，请重试").to_string());
                     cx.notify();
                 }
             });
@@ -490,7 +492,11 @@ impl MainWindow {
                 log::warn!("[MainWindow] LCU 客户端未连接，无法获取回放");
                 let _ = entity.update(cx, |this, cx| {
                     crate::replay_store::set_replay_state(game_id, ReplayState::Error);
-                    this.toast(ToastKind::Error, "客户端未连接，无法获取回放", cx);
+                    this.toast(
+                        ToastKind::Error,
+                        this.lcu_hint_or("客户端未连接，无法获取回放"),
+                        cx,
+                    );
                     cx.notify();
                 });
                 return;
@@ -810,6 +816,9 @@ impl MainWindow {
                 }
             };
 
+            // 仅 SGP 模式下 SGP 是唯一数据源：请求失败不代表已到历史尽头，本次翻页保持可重试
+            let mut sgp_fetch_failed = false;
+
             loop {
                 let mut should_stop = false;
                 let mut fetch_beg = 0u32;
@@ -886,6 +895,7 @@ impl MainWindow {
                         }
                         Err(e) => {
                             log::warn!("[Search] SGP 战绩降级拉取失败: {}", e);
+                            sgp_fetch_failed |= sgp_only;
                         }
                     }
                 }
@@ -893,6 +903,11 @@ impl MainWindow {
                 let mut continue_loop = false;
                 let _ = entity.update(cx, |this, cx| {
                     if this.search_view.search_generation != gen {
+                        return;
+                    }
+                    if sgp_fetch_failed {
+                        // 本批拉取失败：不推进游标、不判定历史尽头，留给下次翻页重试
+                        cx.notify();
                         return;
                     }
 
@@ -956,7 +971,14 @@ impl MainWindow {
 
                 if is_page_switch || active_target.is_some() {
                     this.search_view.is_page_switching = false;
-                    if let Some(target) = active_target {
+                    if sgp_fetch_failed {
+                        // 本批拉取失败：停在当前页并提示，不判定历史尽头
+                        this.toast(
+                            ToastKind::Warning,
+                            crate::i18n::t("common.loadMoreMatchesFailed"),
+                            cx,
+                        );
+                    } else if let Some(target) = active_target {
                         let required_start = (target - 1) * this.search_view.matches_per_page;
                         let filtered_len = this.search_view.filtered_matches().len();
                         if filtered_len > required_start {

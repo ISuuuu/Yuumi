@@ -761,38 +761,63 @@ impl MainWindow {
         let target_name = name.clone();
         let limit = (self.app_config.functions.career_games_number as usize).clamp(1, 50);
         cx.spawn(async move |entity, cx| {
-            if live.get_client().await.is_none() {
+            let lcu_client = live.get_client().await;
+            if lcu_client.is_none() {
                 // 对局中客户端已关闭：LCU 不可用，仅凭 puuid 经 SGP 拉取战绩（召唤师资料与段位不可用）
-                if !puuid.trim().is_empty() {
-                    if let Some(client) = live.sgp_only_client().await {
-                        if let Some(assets) = live.get_game_data_assets().await {
-                            let end_idx = (limit as u32).saturating_sub(1);
-                            let fetched =
-                                yuumi_core::parsers::match_parser::fetch_match_history_sgp(
-                                    &client, &puuid, 0, end_idx, &assets,
-                                )
-                                .await;
-                            if let Ok(mut matches) = fetched {
-                                matches.truncate(limit);
-                                let items: Vec<MatchItem> =
-                                    matches.into_iter().map(MatchItem::new).collect();
-                                let _ = entity.update(cx, |this, cx| {
-                                    if this.career_view.is_viewing_other
-                                        && this.career_view.other_request_gen == req_gen
-                                    {
-                                        this.stats = CareerHeaderStats::compute(&items);
-                                        this.matches = items;
-                                        prewarm_assets(match_list_asset_paths(&this.matches), cx);
-                                        cx.notify();
-                                    }
-                                });
-                            }
+                let sgp_client = if puuid.trim().is_empty() {
+                    None
+                } else {
+                    live.sgp_only_client().await
+                };
+                let fetched = match (sgp_client, live.get_game_data_assets().await) {
+                    (Some(client), Some(assets)) => {
+                        let end_idx = (limit as u32).saturating_sub(1);
+                        Some(
+                            yuumi_core::parsers::match_parser::fetch_match_history_sgp(
+                                &client, &puuid, 0, end_idx, &assets,
+                            )
+                            .await,
+                        )
+                    }
+                    _ => None,
+                };
+                let _ = entity.update(cx, |this, cx| {
+                    if !this.career_view.is_viewing_other
+                        || this.career_view.other_request_gen != req_gen
+                    {
+                        return;
+                    }
+                    match fetched {
+                        Some(Ok(mut matches)) => {
+                            matches.truncate(limit);
+                            let items: Vec<MatchItem> =
+                                matches.into_iter().map(MatchItem::new).collect();
+                            this.stats = CareerHeaderStats::compute(&items);
+                            this.matches = items;
+                            prewarm_assets(match_list_asset_paths(&this.matches), cx);
+                        }
+                        // 取不到战绩不能停在空白占位页而没有反馈：说明当前无法查询的原因
+                        Some(Err(e)) => {
+                            log::warn!("[MainWindow] LCU 不可用，经 SGP 拉取他人生涯失败: {}", e);
+                            this.toast(
+                                ToastKind::Warning,
+                                this.lcu_unavailable_hint().to_string(),
+                                cx,
+                            );
+                        }
+                        None => {
+                            this.toast(
+                                ToastKind::Warning,
+                                this.lcu_unavailable_hint().to_string(),
+                                cx,
+                            );
                         }
                     }
-                }
+                    cx.notify();
+                });
                 return;
             }
-            if let Some(client) = live.get_client().await {
+            if let Some(client) = lcu_client {
                 let assets_opt = live.get_game_data_assets().await;
                 // P0-4：有 puuid 优先按 puuid 查询；失败或无 puuid 且名字非空时回退按名查询
                 let real_summoner = if !puuid.trim().is_empty() {

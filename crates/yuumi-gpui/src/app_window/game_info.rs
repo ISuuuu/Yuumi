@@ -76,7 +76,8 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let view_entity = cx.entity().clone();
-        let connected = matches!(self.connection_status, ConnectionStatus::Connected { .. });
+        // 对局中客户端已关闭时沿用已拉取的对局看板，不退回离线占位
+        let connected = self.connection_status.has_session();
         let view_mode = self.game_info_view_mode;
         let active_tab = self.game_info_active_tab;
         let view_mode_cb = view_entity.clone();

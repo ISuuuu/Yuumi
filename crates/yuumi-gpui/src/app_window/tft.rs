@@ -101,11 +101,23 @@ impl MainWindow {
 
     /// 进入云顶路由或切换页签时按需补数据（已有数据不重复请求）
     pub(super) fn ensure_tft_data(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.connection_status, ConnectionStatus::Connected { .. }) {
+        if !self.connection_status.has_session() {
             return;
         }
         match self.tft_view.active_tab {
             TftTab::Career => {
+                // 段位与战绩只能经 LCU 获取：对局中客户端已关闭且没有缓存时说明原因；
+                // 热门阵容与海克斯百科不依赖 LCU，挂起期间照常加载
+                if !matches!(self.connection_status, ConnectionStatus::Connected { .. }) {
+                    if self.tft_view.summary.is_none() {
+                        self.toast(
+                            ToastKind::Warning,
+                            self.lcu_unavailable_hint().to_string(),
+                            cx,
+                        );
+                    }
+                    return;
+                }
                 if self.tft_view.summary.is_none() && !self.tft_view.loading {
                     self.load_tft_career(cx);
                 }
@@ -395,7 +407,8 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let entity = cx.entity().clone();
-        let connected = matches!(self.connection_status, ConnectionStatus::Connected { .. });
+        // 对局中客户端已关闭时沿用已缓存的云顶数据：公共阵容与海克斯百科不依赖 LCU，不退回离线占位
+        let connected = self.connection_status.has_session();
         let focus_active = self.tft_augment_focus.is_focused(window);
         let view = self.tft_view.render(
             connected,

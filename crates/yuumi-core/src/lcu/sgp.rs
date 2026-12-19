@@ -107,11 +107,16 @@ async fn get_sgp_token_impl(port: u16, auth: &str, force_refresh: bool) -> Resul
         Err(e) => {
             // LCU 不可用（客户端开启了「在游戏期间关闭客户端」）：缓存令牌按 JWT exp
             // 仍未过期则继续沿用，客户端回来后会按常规流程重新获取
-            if let Some(cached) = reusable_cached_token(port, SystemTime::now()) {
-                log::info!("[SGP] LCU 不可用，沿用未过期的缓存 accessToken: {}", e);
-                return Ok(cached);
+            if should_reuse_cached_token(force_refresh, &e) {
+                if let Some(cached) = reusable_cached_token(port, SystemTime::now()) {
+                    log::info!(
+                        "[SGP] LCU 不可用，沿用未过期的缓存 accessToken: {}",
+                        e.message()
+                    );
+                    return Ok(cached);
+                }
             }
-            return Err(e);
+            return Err(e.message().to_string());
         }
     };
 
@@ -126,32 +131,63 @@ async fn get_sgp_token_impl(port: u16, auth: &str, force_refresh: bool) -> Resul
     Ok(token)
 }
 
+/// 向本地 LCU 换取 accessToken 失败的原因
+#[derive(Debug)]
+enum LcuTokenError {
+    /// LCU 进程不可达或无响应（客户端开启了「在游戏期间关闭客户端」等）
+    Unreachable(String),
+    /// LCU 有响应，但返回错误状态或异常载荷
+    Rejected(String),
+}
+
+impl LcuTokenError {
+    fn message(&self) -> &str {
+        match self {
+            LcuTokenError::Unreachable(message) | LcuTokenError::Rejected(message) => message,
+        }
+    }
+}
+
+/// 换取失败后是否允许沿用缓存中的 accessToken：仅非强制刷新且 LCU 不可达时允许。
+/// 强制刷新意味着当前令牌已被 SGP 拒绝；LCU 有响应时的失败也不能证明旧令牌仍然有效
+fn should_reuse_cached_token(force_refresh: bool, error: &LcuTokenError) -> bool {
+    !force_refresh && matches!(error, LcuTokenError::Unreachable(_))
+}
+
 /// 向本地 LCU 换取 SGP 鉴权用 accessToken（/entitlements/v1/token 的 accessToken 字段）
-async fn fetch_access_token_from_lcu(port: u16, auth: &str) -> Result<String, String> {
+async fn fetch_access_token_from_lcu(port: u16, auth: &str) -> Result<String, LcuTokenError> {
     let token_url = format!("https://127.0.0.1:{}/entitlements/v1/token", port);
     let token_resp = get_local_lcu_token_client()
         .get(&token_url)
         .header("Authorization", auth)
         .send()
         .await
-        .map_err(|e| format!("获取 SGP token 失败: {}", e))?;
+        .map_err(|e| {
+            let message = format!("获取 SGP token 失败: {}", e);
+            // 连接被拒 / 中断或等不到响应：LCU 进程大概率已退出；其余发送失败按 LCU 侧异常处理
+            if e.is_connect() || e.is_timeout() {
+                LcuTokenError::Unreachable(message)
+            } else {
+                LcuTokenError::Rejected(message)
+            }
+        })?;
 
     if !token_resp.status().is_success() {
-        return Err(format!(
+        return Err(LcuTokenError::Rejected(format!(
             "获取 SGP token 失败: HTTP {}",
             token_resp.status().as_u16()
-        ));
+        )));
     }
 
     let token_data: serde_json::Value = token_resp
         .json()
         .await
-        .map_err(|e| format!("解析 SGP token 失败: {}", e))?;
+        .map_err(|e| LcuTokenError::Rejected(format!("解析 SGP token 失败: {}", e)))?;
     token_data
         .get("accessToken")
         .and_then(|v| v.as_str())
         .map(str::to_string)
-        .ok_or_else(|| "SGP token 数据中缺少 accessToken".to_string())
+        .ok_or_else(|| LcuTokenError::Rejected("SGP token 数据中缺少 accessToken".to_string()))
 }
 
 /// LCU 不可用时可继续沿用的缓存令牌
@@ -241,6 +277,19 @@ mod tests {
             .unwrap()
             .as_secs();
         SystemTime::UNIX_EPOCH + Duration::from_secs(now_secs + secs)
+    }
+
+    #[test]
+    fn cached_token_is_reused_only_when_lcu_unreachable_and_not_forced() {
+        let unreachable = LcuTokenError::Unreachable("获取 SGP token 失败: 连接被拒".to_string());
+        let rejected = LcuTokenError::Rejected("获取 SGP token 失败: HTTP 401".to_string());
+
+        // LCU 不可达时的常规获取：允许沿用
+        assert!(should_reuse_cached_token(false, &unreachable));
+        // 强制刷新（令牌已被 SGP 拒绝）、或 LCU 有响应的失败：不得沿用
+        assert!(!should_reuse_cached_token(true, &unreachable));
+        assert!(!should_reuse_cached_token(false, &rejected));
+        assert!(!should_reuse_cached_token(true, &rejected));
     }
 
     #[test]

@@ -254,12 +254,8 @@ fn change_status(status: &mut HubStatus, next: HubStatus) -> bool {
 }
 
 fn current_owner(status: &ConnectionStatus) -> Option<&str> {
-    match status {
-        ConnectionStatus::Connected { summoner, .. } => {
-            summoner.as_ref().as_ref().map(|s| s.puuid.as_str())
-        }
-        _ => None,
-    }
+    // 对局中客户端暂时关闭期间账号未变：待传重试不因挂起而中断，彻底断开才视为离开
+    status.summoner().map(|s| s.puuid.as_str())
 }
 
 async fn upload_scope_changed(

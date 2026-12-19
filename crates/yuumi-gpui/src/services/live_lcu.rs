@@ -553,11 +553,25 @@ impl LiveLcuService {
         let mut game_gone_at: Option<Instant> = None;
 
         loop {
-            let detected = detect_lcu();
-            // 仅在 LCU 缺席时探测游戏进程：用于判定是否挂起，以及挂起期间对局是否已结束
-            let game_alive = detected.is_none()
-                && is_in_game_phase(&self.current_phase.read().await)
-                && is_game_process_running();
+            // 进程枚举是同步系统调用：放到阻塞线程池执行，不占 Tokio worker；
+            // 阶段先取出并释放读锁，枚举期间不持有 current_phase 的锁
+            let suspendable = is_suspendable_phase(&self.current_phase.read().await);
+            let probe = tokio::task::spawn_blocking(move || {
+                let detected = detect_lcu();
+                // 仅在 LCU 缺席时探测游戏进程：用于判定是否挂起，以及挂起期间对局是否已结束
+                let game_alive = detected.is_none() && suspendable && is_game_process_running();
+                (detected, game_alive)
+            })
+            .await;
+            let (detected, game_alive) = match probe {
+                Ok(result) => result,
+                Err(e) => {
+                    // 探测任务异常（阻塞线程 panic）：本轮不改变连接状态
+                    log::warn!("[LiveLcu] LCU 进程探测任务异常，跳过本轮: {}", e);
+                    sleep(Duration::from_secs(2)).await;
+                    continue;
+                }
+            };
             if !suspended || game_alive {
                 game_gone_at = None;
             } else if game_gone_at.is_none() {
@@ -606,12 +620,19 @@ impl LiveLcuService {
                     }
                 }
                 LoopAction::Connect => {
-                    if suspended {
+                    let resuming = suspended;
+                    if resuming {
                         log::info!("[LiveLcu] 挂起期间客户端已回来，重建连接");
                     }
                     suspended = false;
                     if let Some(info) = detected {
                         active_info = self.connect_with_info(info).await;
+                    }
+                    // 挂起恢复时重建失败：挂起凭据已随「连接中」释放，保留的数据已无处可用，
+                    // 按客户端退出收尾；否则客户端此时再消失会一直停在「连接中」
+                    if resuming && active_info.is_none() {
+                        log::warn!("[LiveLcu] 挂起恢复后重建连接失败，按客户端退出处理");
+                        self.disconnect_active().await;
                     }
                 }
             }
@@ -627,7 +648,9 @@ impl LiveLcuService {
             info.port
         );
         let _ = self.status.send(ConnectionStatus::Connecting);
-        // LCU 已可用，SGP 查询回到常规流程，不再需要挂起期间保留的凭据
+        // LCU 已可用，SGP 查询回到常规流程：挂起期间保留的凭据与按旧连接缓存的令牌一并作废
+        // （挂起恢复不经过 disconnect_active；客户端若在挂起期间换号且端口被复用，旧令牌会误命中）
+        yuumi_core::lcu::sgp::clear_sgp_token_cache();
         *self.suspended_client.write().await = None;
 
         let Ok(client) = yuumi_core::lcu::client::LcuClient::new(
@@ -982,8 +1005,11 @@ impl LiveLcuService {
                             .await;
                     }
                     GamePhase::GameStart | GamePhase::InProgress | GamePhase::Reconnect => {
-                        // 客户端可能随后在游戏期间关闭：趁 LCU 仍在预先换取 SGP 令牌
-                        self.spawn_sgp_token_preload();
+                        // 客户端可能随后在游戏期间关闭：趁 LCU 仍在预先换取 SGP 令牌。
+                        // 局内阶段会接连重复推送（GameStart → InProgress），只在进入局内时换取一次
+                        if !is_in_game_phase(&previous_phase) {
+                            self.spawn_sgp_token_preload();
+                        }
                         self.schedule_game_info_refresh(phase_str, IN_PROGRESS_DELAY)
                             .await;
                     }
@@ -1995,6 +2021,13 @@ fn is_in_game_phase(phase: &str) -> bool {
     matches!(phase, "GameStart" | "InProgress" | "Reconnect")
 }
 
+/// 是否处于可能发生「对局中客户端关闭」的阶段：局内加载 / 进行中，
+/// 以及选人刚结束、游戏进程已拉起但局内阶段推送尚未到达的瞬间（选人期间游戏进程本不存在，
+/// 进程已在运行即可视为已开局）
+fn is_suspendable_phase(phase: &str) -> bool {
+    is_in_game_phase(phase) || phase == "ChampSelect"
+}
+
 /// 从选人 pin-drop-notification 读取实时红蓝阵营
 async fn fetch_pin_drop_side(client: &yuumi_core::lcu::client::LcuClient) -> Option<MapSide> {
     let data = client
@@ -2140,6 +2173,17 @@ mod tests {
         let reconnected_bp_cfg = service.auto_bp_cfg.borrow().clone();
         assert!(!reconnected_match_cfg.auto_accept);
         assert!(!reconnected_bp_cfg.auto_ban);
+    }
+
+    #[test]
+    fn champ_select_counts_as_suspendable_for_game_start_race() {
+        // 局内阶段，以及游戏进程已拉起但局内阶段推送尚未到达的选人阶段
+        for phase in ["GameStart", "InProgress", "Reconnect", "ChampSelect"] {
+            assert!(is_suspendable_phase(phase), "{phase}");
+        }
+        for phase in ["Lobby", "Matchmaking", "ReadyCheck", "None", "EndOfGame"] {
+            assert!(!is_suspendable_phase(phase), "{phase}");
+        }
     }
 
     #[test]

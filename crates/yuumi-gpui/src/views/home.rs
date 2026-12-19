@@ -142,7 +142,7 @@ impl HomeView {
                                 .flex()
                                 .flex_col()
                                 .gap(px(20.0))
-                                .child(self.render_page_header())
+                                .child(self.render_page_header(status.is_in_game_client_closed()))
                                 .child(self.render_summoner_card(
                                     summoner,
                                     ranked,
@@ -186,8 +186,8 @@ impl HomeView {
         }
     }
 
-    /// H01 页头：标题 + 连接成功徽章 + 副标题
-    fn render_page_header(&self) -> impl IntoElement {
+    /// H01 页头：标题 + 连接成功徽章 + 副标题（对局中客户端已关闭时徽章改为「客户端已关闭」）
+    fn render_page_header(&self, client_closed: bool) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
@@ -204,10 +204,13 @@ impl HomeView {
                             .text_color(Theme::TEXT_PRIMARY())
                             .child("主页"),
                     )
-                    .child(
+                    .child(if client_closed {
+                        pill_base(Theme::GOLD(), Theme::over_card(Theme::BADGE_BG()))
+                            .child(crate::i18n::t("common.clientClosed"))
+                    } else {
                         pill_base(Theme::WIN_TEXT(), Theme::over_card(Theme::BADGE_BG()))
-                            .child("客户端连接成功"),
-                    ),
+                            .child("客户端连接成功")
+                    }),
             )
             .child(
                 div()
