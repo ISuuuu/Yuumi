@@ -1983,7 +1983,6 @@ impl SearchView {
             })
             .hover(|s| s.bg(Theme::CARD_BG_HOVER()))
             .flex()
-            .flex_wrap()
             .items_center()
             .justify_between()
             .gap_3()
@@ -1993,6 +1992,8 @@ impl SearchView {
                     .flex()
                     .items_center()
                     .gap(px(6.0))
+                    .min_w(px(0.0))
+                    .flex_1()
                     // 头像与角标等级 (width 96px, 对齐 Vue 原版)
                     .child(
                         div()
@@ -2089,7 +2090,6 @@ impl SearchView {
                         div()
                             .max_w(px(170.0))
                             .min_w(px(0.0))
-                            .flex_none()
                             .flex()
                             .items_center()
                             .gap_1()
@@ -2117,8 +2117,8 @@ impl SearchView {
                                         Theme::TEXT_PRIMARY()
                                     })
                                     .hover(|s| s.text_color(Theme::ACCENT_PRIMARY()))
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
+                                    .min_w(px(0.0))
+                                    .truncate()
                                     .child(pure_name),
                             )
                             // 段位徽章：图标(13px) + 中文标签 (对齐 Vue row-rank-badge)
@@ -2145,11 +2145,11 @@ impl SearchView {
                             }),
                     ),
             )
-            .child(div().flex_1())
             // 右半区：装备(6格+1饰品)+KDA+补刀+金币+伤害 (严格对齐队头列宽)
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
                     // 海克斯强化 (仅海克斯队列，固定宽度列对齐队头「强化」标签)
                     .when(augment_slots > 0, |this| {
