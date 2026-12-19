@@ -76,12 +76,13 @@ pub fn detect_lol_path() -> Option<String> {
     None
 }
 
-/// 打开通用原生文件夹选择对话框，返回选中的目录路径
-pub fn select_folder() -> Option<String> {
-    rfd::FileDialog::new()
+/// 异步打开原生文件夹选择对话框，返回选中的目录路径
+pub async fn select_folder() -> Option<String> {
+    rfd::AsyncFileDialog::new()
         .set_title("选择英雄联盟客户端安装路径")
         .pick_folder()
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .await
+        .map(|p| p.path().to_string_lossy().replace('\\', "/"))
 }
 
 /// 调用原生资源管理器打开指定路径

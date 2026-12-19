@@ -294,84 +294,89 @@ impl MainWindow {
     ) -> Stateful<Div> {
         let view_entity = cx.entity().clone();
         let view = view_entity.clone();
-        let on_action = move |action: views::saved_players::SavedPlayersAction,
-                              _win: &mut Window,
-                              app: &mut App| {
-            view.update(app, |this, cx| {
-                use views::saved_players::SavedPlayersAction;
-                match action {
-                    SavedPlayersAction::FilterTag(tag) => {
-                        this.saved_players_view.active_tag_filter = tag;
-                        this.reload_saved_players(cx);
-                    }
-                    SavedPlayersAction::TogglePin(puuid) => {
-                        if let Err(msg) = this.saved_players_view.toggle_pin(&puuid) {
-                            this.toast(ToastKind::Error, msg, cx);
+        let on_action =
+            move |action: views::saved_players::SavedPlayersAction,
+                  _win: &mut Window,
+                  app: &mut App| {
+                view.update(app, |this, cx| {
+                    use views::saved_players::SavedPlayersAction;
+                    match action {
+                        SavedPlayersAction::FilterTag(tag) => {
+                            this.saved_players_view.active_tag_filter = tag;
+                            this.reload_saved_players(cx);
                         }
-                    }
-                    SavedPlayersAction::ToggleExpand(puuid) => {
-                        this.saved_players_view.toggle_expand(&puuid);
-                    }
-                    SavedPlayersAction::RemovePlayer(puuid) => {
-                        let _ = this.saved_players_view.remove_player(&puuid);
-                    }
-                    SavedPlayersAction::StartEdit(puuid) => {
-                        this.saved_players_view.start_edit(&puuid);
-                    }
-                    SavedPlayersAction::SaveEdit(puuid) => {
-                        match this.saved_players_view.save_edit(&puuid) {
-                            Ok(()) => this.toast(ToastKind::Success, "标记保存成功", cx),
-                            Err(msg) => this.toast(ToastKind::Error, msg, cx),
+                        SavedPlayersAction::TogglePin(puuid) => {
+                            if let Err(msg) = this.saved_players_view.toggle_pin(&puuid) {
+                                this.toast(ToastKind::Error, msg, cx);
+                            }
                         }
-                    }
-                    SavedPlayersAction::CancelEdit => {
-                        this.saved_players_view.cancel_edit();
-                    }
-                    SavedPlayersAction::SetEditTag(tag) => {
-                        this.saved_players_view.set_editing_tag(&tag);
-                    }
-                    SavedPlayersAction::LoadMore => {
-                        this.load_more_saved_players(cx);
-                    }
-                    SavedPlayersAction::SearchInput(q) => {
-                        this.saved_players_view.search_query = q;
-                        this.reload_saved_players(cx);
-                    }
-                    SavedPlayersAction::SearchSubmit => {
-                        this.reload_saved_players(cx);
-                    }
-                    SavedPlayersAction::SearchClear => {
-                        this.saved_players_view.search_query.clear();
-                        this.reload_saved_players(cx);
-                    }
-                    SavedPlayersAction::EditTagInput(t) => {
-                        this.saved_players_view.editing_tag_buffer = t;
-                    }
-                    SavedPlayersAction::EditNotesInput(n) => {
-                        this.saved_players_view.editing_notes_buffer = n;
-                    }
-                    SavedPlayersAction::AskDelete(puuid) => {
-                        this.saved_players_view.ask_delete(&puuid);
-                    }
-                    SavedPlayersAction::CancelDelete => {
-                        this.saved_players_view.cancel_delete();
-                    }
-                    SavedPlayersAction::ConfirmDelete(puuid) => {
-                        match this.saved_players_view.confirm_delete(&puuid) {
-                            Ok(()) => this.toast(ToastKind::Success, "玩家已删除", cx),
-                            Err(msg) => this.toast(ToastKind::Error, msg, cx),
+                        SavedPlayersAction::ToggleExpand(puuid) => {
+                            this.saved_players_view.toggle_expand(&puuid);
                         }
-                        this.reload_saved_players(cx);
-                    }
-                    SavedPlayersAction::ExportTagged => {
-                        if let Some(storage) = this.saved_players_view.storage.clone() {
-                            if let Some(path) = rfd::FileDialog::new()
-                                .set_title("导出标记玩家")
-                                .add_filter("JSON", &["json"])
-                                .set_file_name("tagged_players.json")
-                                .save_file()
-                            {
+                        SavedPlayersAction::RemovePlayer(puuid) => {
+                            let _ = this.saved_players_view.remove_player(&puuid);
+                        }
+                        SavedPlayersAction::StartEdit(puuid) => {
+                            this.saved_players_view.start_edit(&puuid);
+                        }
+                        SavedPlayersAction::SaveEdit(puuid) => {
+                            match this.saved_players_view.save_edit(&puuid) {
+                                Ok(()) => this.toast(ToastKind::Success, "标记保存成功", cx),
+                                Err(msg) => this.toast(ToastKind::Error, msg, cx),
+                            }
+                        }
+                        SavedPlayersAction::CancelEdit => {
+                            this.saved_players_view.cancel_edit();
+                        }
+                        SavedPlayersAction::SetEditTag(tag) => {
+                            this.saved_players_view.set_editing_tag(&tag);
+                        }
+                        SavedPlayersAction::LoadMore => {
+                            this.load_more_saved_players(cx);
+                        }
+                        SavedPlayersAction::SearchInput(q) => {
+                            this.saved_players_view.search_query = q;
+                            this.reload_saved_players(cx);
+                        }
+                        SavedPlayersAction::SearchSubmit => {
+                            this.reload_saved_players(cx);
+                        }
+                        SavedPlayersAction::SearchClear => {
+                            this.saved_players_view.search_query.clear();
+                            this.reload_saved_players(cx);
+                        }
+                        SavedPlayersAction::EditTagInput(t) => {
+                            this.saved_players_view.editing_tag_buffer = t;
+                        }
+                        SavedPlayersAction::EditNotesInput(n) => {
+                            this.saved_players_view.editing_notes_buffer = n;
+                        }
+                        SavedPlayersAction::AskDelete(puuid) => {
+                            this.saved_players_view.ask_delete(&puuid);
+                        }
+                        SavedPlayersAction::CancelDelete => {
+                            this.saved_players_view.cancel_delete();
+                        }
+                        SavedPlayersAction::ConfirmDelete(puuid) => {
+                            match this.saved_players_view.confirm_delete(&puuid) {
+                                Ok(()) => this.toast(ToastKind::Success, "玩家已删除", cx),
+                                Err(msg) => this.toast(ToastKind::Error, msg, cx),
+                            }
+                            this.reload_saved_players(cx);
+                        }
+                        SavedPlayersAction::ExportTagged => {
+                            if let Some(storage) = this.saved_players_view.storage.clone() {
                                 cx.spawn(async move |entity, cx| {
+                                    let Some(handle) = rfd::AsyncFileDialog::new()
+                                        .set_title("导出标记玩家")
+                                        .add_filter("JSON", &["json"])
+                                        .set_file_name("tagged_players.json")
+                                        .save_file()
+                                        .await
+                                    else {
+                                        return;
+                                    };
+                                    let path = handle.path().to_path_buf();
                                     let work = move || -> Result<String, String> {
                                         let data = storage
                                             .export_tagged_players()
@@ -405,23 +410,26 @@ impl MainWindow {
                                 .detach();
                             }
                         }
-                    }
-                    SavedPlayersAction::ImportTagged => {
-                        if let Some(storage) = this.saved_players_view.storage.clone() {
-                            if let Some(path) = rfd::FileDialog::new()
-                                .set_title("导入标记玩家")
-                                .add_filter("JSON", &["json"])
-                                .pick_file()
-                            {
+                        SavedPlayersAction::ImportTagged => {
+                            if let Some(storage) = this.saved_players_view.storage.clone() {
                                 cx.spawn(async move |entity, cx| {
+                                    let Some(handle) = rfd::AsyncFileDialog::new()
+                                        .set_title("导入标记玩家")
+                                        .add_filter("JSON", &["json"])
+                                        .pick_file()
+                                        .await
+                                    else {
+                                        return;
+                                    };
+                                    let path = handle.path().to_path_buf();
                                     let work = move || -> Result<u32, String> {
                                         let content = std::fs::read_to_string(&path)
                                             .map_err(|e| format!("读取文件失败: {}", e))?;
                                         let records: Vec<
-                                            yuumi_core::parsers::saved_player::TaggedPlayerExportDto,
-                                        > = serde_json::from_str(&content).map_err(|e| {
-                                            format!("JSON 解析失败，请确认文件格式: {}", e)
-                                        })?;
+                                        yuumi_core::parsers::saved_player::TaggedPlayerExportDto,
+                                    > = serde_json::from_str(&content).map_err(|e| {
+                                        format!("JSON 解析失败，请确认文件格式: {}", e)
+                                    })?;
                                         storage
                                             .import_tagged_players(&records)
                                             .map_err(|e| format!("导入写入数据库失败: {}", e))
@@ -453,16 +461,15 @@ impl MainWindow {
                                 .detach();
                             }
                         }
-                    }
-                    SavedPlayersAction::LoadMoreGames => {
-                        if let Err(msg) = this.saved_players_view.load_more_games() {
-                            this.toast(ToastKind::Error, msg, cx);
+                        SavedPlayersAction::LoadMoreGames => {
+                            if let Err(msg) = this.saved_players_view.load_more_games() {
+                                this.toast(ToastKind::Error, msg, cx);
+                            }
                         }
                     }
-                }
-                cx.notify();
-            });
-        };
+                    cx.notify();
+                });
+            };
 
         el.child(self.saved_players_view.render_panel(window, on_action))
     }

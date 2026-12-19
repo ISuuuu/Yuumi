@@ -151,21 +151,27 @@ impl MainWindow {
             }
             SettingsAction::SelectLolFolder => {
                 // 对照 Vue B05/B06：取消选择不提示
-                if let Some(path) = services::select_folder() {
-                    if self.app_config.general.lol_path.contains(&path) {
-                        self.toast(ToastKind::Info, crate::i18n::t("settings.pathExists"), cx);
-                    } else {
-                        self.app_config.general.lol_path.push(path.clone());
-                        self.sync_home_paths();
-                        self.persist_config_silent(cx);
-                        self.toast(
-                            ToastKind::Success,
-                            crate::i18n::t("settings.pathAdded").replace("{path}", &path),
-                            cx,
-                        );
-                    }
-                }
-                cx.notify();
+                cx.spawn(async move |entity, cx| {
+                    let Some(path) = services::select_folder().await else {
+                        return;
+                    };
+                    let _ = entity.update(cx, |this, cx| {
+                        if this.app_config.general.lol_path.contains(&path) {
+                            this.toast(ToastKind::Info, crate::i18n::t("settings.pathExists"), cx);
+                        } else {
+                            this.app_config.general.lol_path.push(path.clone());
+                            this.sync_home_paths();
+                            this.persist_config_silent(cx);
+                            this.toast(
+                                ToastKind::Success,
+                                crate::i18n::t("settings.pathAdded").replace("{path}", &path),
+                                cx,
+                            );
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
             }
             SettingsAction::AddWegamePath => {
                 // 对照 Vue B08/B09
@@ -357,16 +363,22 @@ impl MainWindow {
             }
             SettingsAction::SelectScreenshotFolder => {
                 // 对照 Vue B14：取消选择不提示
-                if let Some(folder) = services::select_folder() {
-                    self.settings_view.f_inputs[3] = folder.clone();
-                    self.app_config.functions.screenshot_save_path = folder;
-                    self.persist_config_silent(cx);
-                    self.toast(
-                        ToastKind::Success,
-                        crate::i18n::t("settings.screenshotDirUpdated"),
-                        cx,
-                    );
-                }
+                cx.spawn(async move |entity, cx| {
+                    let Some(folder) = services::select_folder().await else {
+                        return;
+                    };
+                    let _ = entity.update(cx, |this, cx| {
+                        this.settings_view.f_inputs[3] = folder.clone();
+                        this.app_config.functions.screenshot_save_path = folder;
+                        this.persist_config_silent(cx);
+                        this.toast(
+                            ToastKind::Success,
+                            crate::i18n::t("settings.screenshotDirUpdated"),
+                            cx,
+                        );
+                    });
+                })
+                .detach();
             }
             SettingsAction::OpenScreenshotFolder => {
                 // 对照 Vue B16：失败以 Toast 呈现（原实现仅写日志）
