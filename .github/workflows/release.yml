@@ -43,6 +43,9 @@ jobs:
         with:
           script: |
             const tagName = '${{ steps.get-version.outputs.version }}';
+            // 含 '-' 的版本号（如 v0.7.0-preview.1）视为预览版：标记 prerelease 后
+            // GitHub 的 /releases/latest 仍指向上一个正式版，正式版客户端不会收到更新。
+            const prerelease = tagName.includes('-');
             const { data } = await github.rest.repos.createRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -50,7 +53,7 @@ jobs:
               body: '## What\'s Changed\n\n请查看下方 Changelog',
               tag_name: tagName,
               draft: true,
-              prerelease: false
+              prerelease
             });
             return data.id
 
@@ -287,7 +290,7 @@ jobs:
           artifactErrorsFailBuild: true
           token: ${{ secrets.GITHUB_TOKEN }}
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(needs.create-release.outputs.version, '-') }}
           releaseId: ${{ needs.create-release.outputs.release_id }}
           tag: ${{ needs.create-release.outputs.version }}
           body: "${{ steps.changelog.outputs.notes }}"
