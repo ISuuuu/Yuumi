@@ -119,13 +119,24 @@ impl MainWindow {
             },
             move |name, tag, _window, app| {
                 view_search_cb.update(app, |this, cx| {
+                    let tag_str = tag.as_deref().unwrap_or("");
+                    // 对局中客户端已关闭时凭 puuid 经 SGP 查询战绩：从当前对局看板反查该玩家
+                    let known_puuid = this.game_info.as_deref().and_then(|info| {
+                        info.players()
+                            .find(|p| {
+                                p.summoner_name == name
+                                    && (tag_str.is_empty() || p.tag_line == tag_str)
+                                    && !p.puuid.is_empty()
+                            })
+                            .map(|p| p.puuid.clone())
+                    });
                     let query = match tag {
                         Some(t) if !t.is_empty() => {
                             format!("{}#{}", name, t)
                         }
                         _ => name,
                     };
-                    this.navigate_to_search(&query, None, cx);
+                    this.navigate_to_search_with_puuid(&query, known_puuid, None, cx);
                 });
             },
             move |_event, _window, app| {
