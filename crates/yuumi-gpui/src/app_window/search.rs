@@ -23,7 +23,7 @@ fn rank_badge_info(entry: &RankedQueueEntry) -> ParticipantRankInfo {
 }
 
 /// 收集战绩列表需要预热的图标路径（与渲染同源：英雄/技能/符文/装备/海克斯）
-fn match_list_asset_paths(items: &[MatchItem]) -> Vec<String> {
+pub(super) fn match_list_asset_paths(items: &[MatchItem]) -> Vec<String> {
     let mut paths = Vec::new();
     for m in items {
         let d = &m.display;
@@ -275,8 +275,13 @@ impl MainWindow {
                 _ => {
                     let _ = entity.update(cx, |this, cx| {
                         if this.search_view.search_generation == current_gen {
-                            this.search_view
-                                .set_search_error("客户端未连接或离线中，请先启动英雄联盟");
+                            // 按昵称搜索依赖 LCU：对局中客户端已关闭时说明原因，而不是让用户去启动客户端
+                            let message = if this.connection_status.is_in_game_client_closed() {
+                                crate::i18n::t("common.clientClosedInGameSearch")
+                            } else {
+                                "客户端未连接或离线中，请先启动英雄联盟"
+                            };
+                            this.search_view.set_search_error(message);
                             cx.notify();
                         }
                     });
@@ -781,7 +786,13 @@ impl MainWindow {
         );
 
         cx.spawn(async move |entity, cx| {
-            let client_opt = live_service.get_client().await;
+            let lcu_client = live_service.get_client().await;
+            // 对局中客户端已关闭：改用挂起期间保留的凭据，增量拉取只走 SGP
+            let sgp_only = lcu_client.is_none();
+            let client_opt = match lcu_client {
+                Some(client) => Some(client),
+                None => live_service.sgp_only_client().await,
+            };
             let assets_opt = live_service.get_game_data_assets().await;
 
             let (client, assets) = match (client_opt, assets_opt) {
@@ -832,19 +843,23 @@ impl MainWindow {
 
                 let fetch_end = fetch_beg + views::search::LOAD_MORE_COUNT as u32 - 1;
 
-                // 1. 先试 LCU
-                let lcu_raw = yuumi_core::parsers::match_parser::fetch_match_history(
-                    &client,
-                    &puuid,
-                    Some(fetch_beg),
-                    Some(fetch_end),
-                    &assets,
-                )
-                .await
-                .unwrap_or_else(|e| {
-                    log::debug!("[Search] loadMoreMatches(LCU) 失败: {}", e);
+                // 1. 先试 LCU（仅 SGP 模式下跳过：LCU 已不可用）
+                let lcu_raw = if sgp_only {
                     Vec::new()
-                });
+                } else {
+                    yuumi_core::parsers::match_parser::fetch_match_history(
+                        &client,
+                        &puuid,
+                        Some(fetch_beg),
+                        Some(fetch_end),
+                        &assets,
+                    )
+                    .await
+                    .unwrap_or_else(|e| {
+                        log::debug!("[Search] loadMoreMatches(LCU) 失败: {}", e);
+                        Vec::new()
+                    })
+                };
 
                 let mut new_games: Vec<yuumi_core::parsers::match_parser::MatchDisplay> = lcu_raw
                     .into_iter()
@@ -1082,7 +1097,8 @@ impl MainWindow {
         let view_open_hist = view.clone();
         let view_close_hist = view.clone();
 
-        let connected = matches!(self.connection_status, ConnectionStatus::Connected { .. });
+        // 对局中客户端已关闭时保留已查到的战绩，不退回离线占位
+        let connected = self.connection_status.has_session();
 
         el.overflow_hidden().h_full().child(self.search_view.render(
             connected,

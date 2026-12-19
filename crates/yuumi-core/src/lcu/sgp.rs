@@ -4,7 +4,7 @@
 //! 以及进程级复用的 SGP HTTP 客户端与带 30 分钟 TTL 的 accessToken 缓存。
 
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// 腾讯大区白名单（SGP 仅在这些大区可用）
 pub const TENCENT_SERVERS: &[&str] = &[
@@ -19,6 +19,9 @@ pub const SGP_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// accessToken 缓存有效期：30 分钟（token 实际约 1 小时过期，留出安全裕量）
 pub const SGP_TOKEN_TTL: Duration = Duration::from_secs(30 * 60);
+
+/// LCU 不可用时沿用缓存 accessToken 的最小剩余有效期（为请求在途时间留裕量）
+const SGP_TOKEN_EXPIRY_MARGIN: Duration = Duration::from_secs(60);
 
 /// SGP 请求使用的 UA（与旧版保持一致）
 pub const SGP_USER_AGENT: &str = "RiotClient/78.0.1.1352 (Windows;10;co;red)";
@@ -73,7 +76,8 @@ struct SgpTokenCache {
 static SGP_TOKEN_CACHE: OnceLock<Mutex<Option<SgpTokenCache>>> = OnceLock::new();
 
 /// 获取 SGP 鉴权用 accessToken（/entitlements/v1/token 的 accessToken 字段）。
-/// 结果按 LCU 端口缓存 30 分钟，避免每次 SGP 请求都重复获取。
+/// 结果按 LCU 端口缓存 30 分钟，避免每次 SGP 请求都重复获取；
+/// LCU 不可用时沿用缓存中按 JWT exp 仍未过期的令牌。
 pub async fn get_sgp_token(port: u16, auth: &str) -> Result<String, String> {
     get_sgp_token_impl(port, auth, false).await
 }
@@ -98,6 +102,32 @@ async fn get_sgp_token_impl(port: u16, auth: &str, force_refresh: bool) -> Resul
         }
     }
 
+    let token = match fetch_access_token_from_lcu(port, auth).await {
+        Ok(token) => token,
+        Err(e) => {
+            // LCU 不可用（客户端开启了「在游戏期间关闭客户端」）：缓存令牌按 JWT exp
+            // 仍未过期则继续沿用，客户端回来后会按常规流程重新获取
+            if let Some(cached) = reusable_cached_token(port, SystemTime::now()) {
+                log::info!("[SGP] LCU 不可用，沿用未过期的缓存 accessToken: {}", e);
+                return Ok(cached);
+            }
+            return Err(e);
+        }
+    };
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(SgpTokenCache {
+            port,
+            token: token.clone(),
+            fetched_at: Instant::now(),
+        });
+    }
+
+    Ok(token)
+}
+
+/// 向本地 LCU 换取 SGP 鉴权用 accessToken（/entitlements/v1/token 的 accessToken 字段）
+async fn fetch_access_token_from_lcu(port: u16, auth: &str) -> Result<String, String> {
     let token_url = format!("https://127.0.0.1:{}/entitlements/v1/token", port);
     let token_resp = get_local_lcu_token_client()
         .get(&token_url)
@@ -117,21 +147,47 @@ async fn get_sgp_token_impl(port: u16, auth: &str, force_refresh: bool) -> Resul
         .json()
         .await
         .map_err(|e| format!("解析 SGP token 失败: {}", e))?;
-    let token = token_data
+    token_data
         .get("accessToken")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| "SGP token 数据中缺少 accessToken".to_string())?
-        .to_string();
+        .map(str::to_string)
+        .ok_or_else(|| "SGP token 数据中缺少 accessToken".to_string())
+}
 
-    if let Ok(mut guard) = cache.lock() {
-        *guard = Some(SgpTokenCache {
-            port,
-            token: token.clone(),
-            fetched_at: Instant::now(),
-        });
-    }
+/// LCU 不可用时可继续沿用的缓存令牌
+fn reusable_cached_token(port: u16, now: SystemTime) -> Option<String> {
+    let cache = SGP_TOKEN_CACHE.get()?;
+    let guard = cache.lock().ok()?;
+    reusable_token(guard.as_ref(), port, now)
+}
 
-    Ok(token)
+/// 缓存令牌须属于同一 LCU 端口，且按 JWT exp 距过期仍有裕量，才允许在 LCU 不可用时沿用
+fn reusable_token(entry: Option<&SgpTokenCache>, port: u16, now: SystemTime) -> Option<String> {
+    let entry = entry?;
+    (entry.port == port && token_unexpired_at(&entry.token, now)).then(|| entry.token.clone())
+}
+
+/// 令牌按 JWT exp 距过期是否仍有裕量；不是带 exp 的合法 JWT 时视为不可沿用
+fn token_unexpired_at(token: &str, now: SystemTime) -> bool {
+    jwt_expiry(token)
+        .and_then(|exp| exp.checked_sub(SGP_TOKEN_EXPIRY_MARGIN))
+        .is_some_and(|deadline| now <= deadline)
+}
+
+/// 解析 accessToken（JWT）载荷中的过期时刻；不是带 exp 的合法 JWT 时返回 None
+fn jwt_expiry(token: &str) -> Option<SystemTime> {
+    use base64::Engine;
+
+    let payload = token.split('.').nth(1)?.trim_end_matches('=');
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(payload))
+        .ok()?;
+    let exp = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .ok()?
+        .get("exp")?
+        .as_u64()?;
+    SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(exp))
 }
 
 /// 清空 SGP token 缓存（LCU 连接/断开时调用，防止使用失效 token）
@@ -146,6 +202,7 @@ pub fn clear_sgp_token_cache() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine;
 
     #[test]
     fn tencent_server_check_and_url_generation() {
@@ -161,5 +218,77 @@ mod tests {
             "https://bgp2-k8s-sgp.lol.qq.com:21019"
         );
         assert_eq!(sgp_base_url("tj100"), "https://tj100-sgp.lol.qq.com:21019");
+    }
+
+    /// 构造仅载荷可解析的假 JWT（签名不参与校验）
+    fn fake_jwt(exp: SystemTime) -> String {
+        let payload = format!(
+            r#"{{"sub":"x","iat":0,"exp":{}}}"#,
+            exp.duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+        );
+        format!(
+            "eyJhbGciOiJSUzI1NiJ9.{}.sig",
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload)
+        )
+    }
+
+    /// 当前时刻起 `secs` 秒后的整秒时间点（JWT exp 只精确到秒）
+    fn secs_from_now(secs: u64) -> SystemTime {
+        let now_secs = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        SystemTime::UNIX_EPOCH + Duration::from_secs(now_secs + secs)
+    }
+
+    #[test]
+    fn jwt_expiry_reads_exp_and_rejects_non_jwt() {
+        let exp = secs_from_now(600);
+        let token = fake_jwt(exp);
+        assert_eq!(jwt_expiry(&token), Some(exp));
+        assert_eq!(jwt_expiry("not-a-jwt"), None);
+        // 载荷合法但没有 exp 字段
+        let no_exp = format!(
+            "header.{}.sig",
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"sub":"x"}"#)
+        );
+        assert_eq!(jwt_expiry(&no_exp), None);
+    }
+
+    #[test]
+    fn cached_token_is_reusable_only_while_jwt_unexpired() {
+        let now = SystemTime::now();
+        let entry = |port: u16, token: &str| SgpTokenCache {
+            port,
+            token: token.to_string(),
+            fetched_at: Instant::now(),
+        };
+        let live = fake_jwt(secs_from_now(600));
+
+        // 同端口 + 距过期有裕量：可沿用
+        assert_eq!(
+            reusable_token(Some(&entry(54321, &live)), 54321, now),
+            Some(live.clone())
+        );
+        // 缓存为空 / 端口不同：不可沿用
+        assert_eq!(reusable_token(None, 54321, now), None);
+        assert_eq!(reusable_token(Some(&entry(54321, &live)), 54322, now), None);
+        // 距过期不足裕量、已过期、不是合法 JWT：均不可沿用
+        let almost_expired = fake_jwt(now + SGP_TOKEN_EXPIRY_MARGIN - Duration::from_secs(1));
+        assert_eq!(
+            reusable_token(Some(&entry(54321, &almost_expired)), 54321, now),
+            None
+        );
+        let expired = fake_jwt(now - Duration::from_secs(1));
+        assert_eq!(
+            reusable_token(Some(&entry(54321, &expired)), 54321, now),
+            None
+        );
+        assert_eq!(
+            reusable_token(Some(&entry(54321, "opaque")), 54321, now),
+            None
+        );
     }
 }

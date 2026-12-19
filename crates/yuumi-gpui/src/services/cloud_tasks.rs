@@ -424,16 +424,14 @@ async fn capture_loop(
             continue;
         }
         if player.is_empty() {
-            player = live_player_name(&client)
-                .await
-                .unwrap_or_else(|| match &*status.borrow() {
-                    ConnectionStatus::Connected { summoner, .. } => summoner
-                        .as_ref()
-                        .as_ref()
-                        .map(|player| player.full_name())
-                        .unwrap_or_default(),
-                    _ => String::new(),
-                });
+            // 对局中客户端已关闭时同样取得到召唤师名：多杀截图只依赖 2999，不依赖 LCU
+            player = live_player_name(&client).await.unwrap_or_else(|| {
+                status
+                    .borrow()
+                    .summoner()
+                    .map(|player| player.full_name())
+                    .unwrap_or_default()
+            });
         }
         if !player.is_empty() {
             if let Ok(response) = client

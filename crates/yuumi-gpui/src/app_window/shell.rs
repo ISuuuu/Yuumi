@@ -8,13 +8,14 @@ impl Render for MainWindow {
         let _is_overlay_open = self.overlay_window.is_some();
         // 记录主窗所在区域：OP.GG 独立窗按主窗所在屏幕定位（对照 Vue 跟随主窗口）
         self.main_window_bounds = Some(window.bounds());
-        let connected = matches!(self.connection_status, ConnectionStatus::Connected { .. });
-        let phase = if connected {
+        // 对局中客户端已关闭时阶段仍然有效：标题栏照常显示阶段与阵营
+        let in_session = self.connection_status.has_session();
+        let phase = if in_session {
             phase_label(self.current_phase.as_str())
         } else {
             None
         };
-        let is_active_game = connected
+        let is_active_game = in_session
             && matches!(
                 self.current_phase.as_str(),
                 "ChampSelect" | "GameStart" | "InProgress" | "Reconnect"
@@ -111,6 +112,10 @@ impl Render for MainWindow {
                     }
                 },
             ))
+            // 对局中客户端已关闭：标题栏下方提示数据来源与可用范围
+            .when(self.connection_status.is_in_game_client_closed(), |el| {
+                el.child(render_client_closed_banner())
+            })
             // 2. 主体区域：64/210 导航侧栏 + 主路由视口
             .child(
                 div()
@@ -529,5 +534,61 @@ impl MainWindow {
                 });
             },
         ))
+    }
+}
+
+/// 对局中客户端已关闭时的顶部提示条：说明当前数据来源与可用范围
+fn render_client_closed_banner() -> impl IntoElement {
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .px(px(16.0))
+        .py(px(6.0))
+        .bg(Theme::over_card(Theme::ACCENT_ALPHA_10()))
+        .border_b_1()
+        .border_color(Theme::CARD_BORDER())
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(14.0))
+                .text_color(Theme::GOLD())
+                .child("ℹ"),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(12.0))
+                .text_color(Theme::TEXT_SECONDARY())
+                .child(crate::i18n::t("common.clientClosedInGameBanner")),
+        )
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::render_client_closed_banner;
+    use gpui::{point, px, size, AppContext, Context, IntoElement, Render, TestAppContext, Window};
+
+    /// 承载提示条的壳视图：GPUI 靠「当前渲染的视图」登记交互监听，不能直接画裸元素
+    struct BannerShell;
+
+    impl Render for BannerShell {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            render_client_closed_banner()
+        }
+    }
+
+    // 本模块的测试用精确导入：外层的 glob 导入会引入 gpui::test，遮蔽标准 #[test]
+    #[gpui::test]
+    fn renders_client_closed_banner_without_panicking(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        let shell = cx.update(|_, cx| cx.new(|_| BannerShell));
+        cx.draw(
+            point(px(0.0), px(0.0)),
+            size(px(880.0), px(40.0)),
+            |_, _| shell.clone(),
+        );
     }
 }

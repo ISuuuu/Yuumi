@@ -123,6 +123,11 @@ impl MainWindow {
                         self.game_info = None;
                     }
                 }
+                if status.is_in_game_client_closed() {
+                    // 对局中客户端已关闭（「在游戏期间关闭客户端」）：对局看板、生涯与查询页的
+                    // 已有数据原样保留，不回首页；只收起依赖实时 LCU 的工具箱卡片
+                    self.tools_view.open_cards.clear();
+                }
                 self.connection_status = status;
                 if self.current_route == Route::Tft {
                     self.ensure_tft_data(cx);
@@ -655,10 +660,11 @@ impl MainWindow {
     }
 
     /// 打开 OP.GG 独立窗口；未连接 LCU 时给出提示并返回。
+    /// 对局中客户端已关闭时同样允许打开：英雄数据来自 OP.GG，不依赖 LCU。
     ///
     /// 已有窗口时直接聚焦复用，句柄失效则重建（对照 Vue 的 `getByLabel("opgg")`）。
     pub(super) fn open_opgg_window(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.connection_status, ConnectionStatus::Connected { .. }) {
+        if !self.connection_status.has_session() {
             self.show_opgg_hint(crate::i18n::t("common.lcuNotConnected"), cx);
             return;
         }
@@ -918,8 +924,18 @@ impl MainWindow {
         }
     }
 
-    /// 首屏进详情用的英雄：按自动选人配置依次检查通用与五个分路
+    /// 首屏进详情用的英雄：对局进行中定位到本人本局英雄（此时已无选人事件可跟随），
+    /// 其余阶段按自动选人配置依次检查通用与五个分路
     pub(super) fn initial_opgg_champion(&self) -> Option<i32> {
+        if matches!(
+            self.current_phase.as_str(),
+            "GameStart" | "InProgress" | "Reconnect"
+        ) {
+            let in_game_champion = self.aram_my_champion();
+            if in_game_champion > 0 {
+                return Some(in_game_champion);
+            }
+        }
         let functions = &self.app_config.functions;
         if !functions.enable_auto_select_champion {
             return None;
@@ -942,13 +958,22 @@ impl MainWindow {
         self.toast(ToastKind::Warning, message.to_string(), cx);
     }
 
+    /// LCU 不可用时的提示文案：区分「客户端未启动」与「对局期间客户端已关闭」
+    pub(super) fn lcu_unavailable_hint(&self) -> &'static str {
+        if self.connection_status.is_in_game_client_closed() {
+            crate::i18n::t("common.clientClosedInGame")
+        } else {
+            crate::i18n::t("common.lcuNotConnected")
+        }
+    }
+
     pub(super) fn trigger_reconnect(&mut self, cx: &mut Context<Self>) {
         log::info!("[MainWindow] 用户触发修复无限加载/重新连接");
         // 未连接时只提示警告，不发起请求
         if !matches!(self.connection_status, ConnectionStatus::Connected { .. }) {
             self.toast(
                 ToastKind::Warning,
-                crate::i18n::t("common.lcuNotConnected"),
+                self.lcu_unavailable_hint().to_string(),
                 cx,
             );
             cx.notify();

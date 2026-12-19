@@ -55,6 +55,21 @@ pub fn detect_lcu() -> Option<LcuConnectionInfo> {
         })
 }
 
+/// 判断对局游戏进程（League of Legends.exe）是否在运行（同步函数，内部刷新一次进程列表）。
+///
+/// 客户端开启「在游戏期间关闭客户端」后，LCU 进程会在开局后退出而游戏进程仍然存活，
+/// 连接状态机据此区分「对局中客户端暂时关闭」与「客户端真正退出」。
+pub fn is_game_process_running() -> bool {
+    let mut sys = System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    sys.processes().values().any(|p| {
+        p.name()
+            .to_string_lossy()
+            .to_lowercase()
+            .starts_with("league of legends")
+    })
+}
+
 /// 启动 LCU 进程轮询监测器。
 /// 通过 `tokio::sync::mpsc::Sender<MonitorEvent>` 或返回一个 Receiver 提供事件流。
 pub fn start_monitor() -> tokio::sync::mpsc::Receiver<MonitorEvent> {

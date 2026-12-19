@@ -170,6 +170,28 @@ impl RuneCatalog {
     }
 }
 
+/// 最近一次成功载入的符文资料。客户端在对局期间关闭（LCU 不可用）时，
+/// 新开的 OP.GG 窗口沿用这份静态资料，避免符文名称与说明缺失。
+static RUNE_CATALOG_CACHE: std::sync::RwLock<Option<RuneCatalog>> = std::sync::RwLock::new(None);
+
+/// 记录一次成功载入的符文资料（内容为空视为加载失败，不覆盖上一份）
+pub(crate) fn remember_rune_catalog(catalog: &RuneCatalog) {
+    if catalog.perks.is_empty() {
+        return;
+    }
+    if let Ok(mut cache) = RUNE_CATALOG_CACHE.write() {
+        *cache = Some(catalog.clone());
+    }
+}
+
+/// 取出最近一次成功载入的符文资料
+pub(crate) fn cached_rune_catalog() -> Option<RuneCatalog> {
+    RUNE_CATALOG_CACHE
+        .read()
+        .ok()
+        .and_then(|cache| cache.clone())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 enum RawPerkStyles {

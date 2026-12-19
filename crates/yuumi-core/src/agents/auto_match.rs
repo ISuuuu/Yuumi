@@ -4,6 +4,7 @@ use crate::agents::config::{AutoMatchConfig, ARAM_BENCH_QUEUE_IDS};
 use crate::agents::lifecycle::{GamePhase, LifecycleManager, PhaseTransition};
 use crate::agents::supervisor::{AgentSupervisor, DuplicateStrategy, TaskKind};
 use crate::lcu::client::LcuClient;
+use crate::lcu::monitor::is_game_process_running;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -630,18 +631,7 @@ async fn is_game_process_alive() -> bool {
 
 /// 单次枚举系统进程，判断对局客户端是否在运行。
 async fn detect_game_process() -> bool {
-    let detected = tokio::task::spawn_blocking(|| {
-        use sysinfo::System;
-        let mut sys = System::new();
-        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-        sys.processes().values().any(|p| {
-            p.name()
-                .to_string_lossy()
-                .to_lowercase()
-                .starts_with("league of legends")
-        })
-    })
-    .await;
+    let detected = tokio::task::spawn_blocking(is_game_process_running).await;
 
     // 进程枚举任务异常时保守放行，避免误禁真实掉线的自动重连
     detected.unwrap_or(true)

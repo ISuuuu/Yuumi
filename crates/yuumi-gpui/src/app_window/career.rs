@@ -1,4 +1,5 @@
 // 生涯路由：生涯页渲染与回调、熟练度与战利品动作、他人生涯切换。
+use super::search::match_list_asset_paths;
 use super::*;
 use crate::views::career::loot_category;
 use yuumi_core::parsers::loot::LootInventoryItem;
@@ -24,6 +25,16 @@ impl MainWindow {
                 self.view_other_career(puuid, name, icon, cx);
                 return;
             }
+        }
+
+        // 本人生涯只能经 LCU 刷新：对局中客户端已关闭时给出说明，等待对局结束自动恢复
+        if !matches!(self.connection_status, ConnectionStatus::Connected { .. }) {
+            self.toast(
+                ToastKind::Warning,
+                self.lcu_unavailable_hint().to_string(),
+                cx,
+            );
+            return;
         }
 
         let live = self.live_service.clone();
@@ -750,6 +761,37 @@ impl MainWindow {
         let target_name = name.clone();
         let limit = (self.app_config.functions.career_games_number as usize).clamp(1, 50);
         cx.spawn(async move |entity, cx| {
+            if live.get_client().await.is_none() {
+                // 对局中客户端已关闭：LCU 不可用，仅凭 puuid 经 SGP 拉取战绩（召唤师资料与段位不可用）
+                if !puuid.trim().is_empty() {
+                    if let Some(client) = live.sgp_only_client().await {
+                        if let Some(assets) = live.get_game_data_assets().await {
+                            let end_idx = (limit as u32).saturating_sub(1);
+                            let fetched =
+                                yuumi_core::parsers::match_parser::fetch_match_history_sgp(
+                                    &client, &puuid, 0, end_idx, &assets,
+                                )
+                                .await;
+                            if let Ok(mut matches) = fetched {
+                                matches.truncate(limit);
+                                let items: Vec<MatchItem> =
+                                    matches.into_iter().map(MatchItem::new).collect();
+                                let _ = entity.update(cx, |this, cx| {
+                                    if this.career_view.is_viewing_other
+                                        && this.career_view.other_request_gen == req_gen
+                                    {
+                                        this.stats = CareerHeaderStats::compute(&items);
+                                        this.matches = items;
+                                        prewarm_assets(match_list_asset_paths(&this.matches), cx);
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                        }
+                    }
+                }
+                return;
+            }
             if let Some(client) = live.get_client().await {
                 let assets_opt = live.get_game_data_assets().await;
                 // P0-4：有 puuid 优先按 puuid 查询；失败或无 puuid 且名字非空时回退按名查询
@@ -882,7 +924,10 @@ impl MainWindow {
         self.matches = self.own_matches.clone();
         self.stats = self.own_stats.clone();
         self.career_view.ranked = self.own_ranked.clone();
-        self.refresh_career(cx);
+        // 缓存已恢复；LCU 不可用时（如对局中客户端已关闭）不再发起注定失败的刷新与提示
+        if matches!(self.connection_status, ConnectionStatus::Connected { .. }) {
+            self.refresh_career(cx);
+        }
         cx.notify();
     }
 
@@ -907,7 +952,8 @@ impl MainWindow {
         let view_bar = view_entity.clone();
         let view_loot = view_entity.clone();
         let view_replay = view_entity.clone();
-        let is_connected = matches!(self.connection_status, ConnectionStatus::Connected { .. });
+        // 对局中客户端已关闭时沿用已缓存的生涯数据，不退回离线占位
+        let is_connected = self.connection_status.has_session();
         let content_width = (self.content_area_width(window) - 48.0).clamp(0.0, 1000.0);
         el.child(self.career_view.render(
             &self.matches,

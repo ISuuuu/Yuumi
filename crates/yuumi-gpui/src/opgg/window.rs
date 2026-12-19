@@ -17,7 +17,9 @@ use crate::opgg::build_detail::{build_detail, BuildDetailContext};
 use crate::opgg::filter_bar::{filter_bar, FilterKind, FilterState};
 use crate::opgg::format::{champion_icon, item_icon, rune_icon, spell_icon};
 use crate::opgg::tier_list::tier_list;
-use crate::opgg::{load_rune_catalog, Palette, RuneCatalog};
+use crate::opgg::{
+    cached_rune_catalog, load_rune_catalog, remember_rune_catalog, Palette, RuneCatalog,
+};
 use crate::services::LiveLcuService;
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
@@ -136,11 +138,16 @@ impl OpggWindow {
         cx.spawn(async move |this, cx| {
             let assets = service.get_game_data_assets().await;
             let catalog = match service.get_client().await {
-                Some(client) => load_rune_catalog(&client).await,
-                None => {
+                Some(client) => {
+                    let catalog = load_rune_catalog(&client).await;
+                    remember_rune_catalog(&catalog);
+                    catalog
+                }
+                // 对局中客户端已关闭：沿用最近一次载入的符文资料（静态数据，局内不会变化）
+                None => cached_rune_catalog().unwrap_or_else(|| {
                     log::warn!("[OPGG] 未连接 LCU，符文树资料不可用");
                     RuneCatalog::default()
-                }
+                }),
             };
             let _ = this.update(cx, |view, cx| {
                 if let Some(assets) = assets {

@@ -105,6 +105,16 @@ static LANG_ZH_CN: &[(&str, &str)] = &[
     ("common.reconnectFailed", "重连请求失败"),
     ("common.lcuReset", "LCU 监听服务已重置"),
     ("common.inGameNoFix", "对局进行中，无需修复"),
+    ("common.clientClosedInGame", "客户端已在游戏期间关闭，对局结束后自动恢复"),
+    (
+        "common.clientClosedInGameBanner",
+        "客户端已在游戏期间关闭：当前展示开局前获取的数据，战绩查询仍可用；符文、战利品等依赖客户端的功能暂不可用",
+    ),
+    ("common.clientClosed", "客户端已关闭"),
+    (
+        "common.clientClosedInGameSearch",
+        "客户端已在游戏期间关闭，对局结束前无法按昵称搜索",
+    ),
     ("common.save", "保存"),
     ("common.refresh", "刷新"),
     // ─── 设置页 ───
@@ -302,6 +312,16 @@ static LANG_ZH_TW: &[(&str, &str)] = &[
     ("common.reconnectFailed", "重連請求失敗"),
     ("common.lcuReset", "LCU 監聽服務已重置"),
     ("common.inGameNoFix", "對局進行中，無需修復"),
+    ("common.clientClosedInGame", "客戶端已在遊戲期間關閉，對局結束後自動恢復"),
+    (
+        "common.clientClosedInGameBanner",
+        "客戶端已在遊戲期間關閉：目前顯示開局前取得的資料，戰績查詢仍可使用；符文、戰利品等依賴客戶端的功能暫不可用",
+    ),
+    ("common.clientClosed", "客戶端已關閉"),
+    (
+        "common.clientClosedInGameSearch",
+        "客戶端已在遊戲期間關閉，對局結束前無法依暱稱搜尋",
+    ),
     ("common.save", "保存"),
     ("common.refresh", "刷新"),
     // ─── 设置页 ───
@@ -499,6 +519,19 @@ static LANG_EN_US: &[(&str, &str)] = &[
     ("common.reconnectFailed", "Reconnect failed"),
     ("common.lcuReset", "LCU listener reset"),
     ("common.inGameNoFix", "Game in progress, nothing to fix"),
+    (
+        "common.clientClosedInGame",
+        "Client closed during the game and reconnects after the match",
+    ),
+    (
+        "common.clientClosedInGameBanner",
+        "Client closed during the game: showing data fetched before the match. Match history still works; runes, loot and other client features are unavailable",
+    ),
+    ("common.clientClosed", "Client closed"),
+    (
+        "common.clientClosedInGameSearch",
+        "Client closed during the game; searching by name is unavailable until the match ends",
+    ),
     ("common.save", "Save"),
     ("common.refresh", "Refresh"),
     // ─── 设置页 ───

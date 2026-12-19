@@ -124,7 +124,8 @@ impl HomeView {
         F4: Fn(&mut Window, &mut App) + 'static + Clone,
         F5: Fn(&mut Window, &mut App) + 'static + Clone,
     {
-        if matches!(status, ConnectionStatus::Connected { .. }) {
+        // 对局中客户端已关闭时沿用已缓存的数据，仍然展示数据看板
+        if status.has_session() {
             div()
                 .relative()
                 .size_full()
@@ -350,11 +351,13 @@ impl HomeView {
     }
 
     /// H01 游戏阶段卡：阶段图标盒 + 阶段名 + 「进行中」徽章 + 描述 / PID + Port + 「● LCU 在线」
+    /// （对局中客户端已关闭时 PID / Port 已失效，改显示「客户端已关闭」徽章）
     fn render_phase_card(&self, status: &ConnectionStatus, phase: &str) -> impl IntoElement {
         let (pid, port) = match status {
             ConnectionStatus::Connected { info, .. } => (info.pid, info.port),
             _ => (0, 0),
         };
+        let client_closed = status.is_in_game_client_closed();
 
         home_card()
             .p(px(20.0))
@@ -425,22 +428,27 @@ impl HomeView {
                     .flex_col()
                     .items_end()
                     .gap(px(6.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(12.0))
-                            .font_family(mono_font_family())
-                            .text_size(px(12.0))
-                            .text_color(Theme::TEXT_SECONDARY())
-                            .child(format!("PID: {}", pid))
-                            .child(format!("Port: {}", port)),
-                    )
-                    .child(
+                    .when(!client_closed, |el| {
+                        el.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(12.0))
+                                .font_family(mono_font_family())
+                                .text_size(px(12.0))
+                                .text_color(Theme::TEXT_SECONDARY())
+                                .child(format!("PID: {}", pid))
+                                .child(format!("Port: {}", port)),
+                        )
+                    })
+                    .child(if client_closed {
+                        pill_base(Theme::GOLD(), Theme::over_card(Theme::BADGE_BG()))
+                            .child(crate::i18n::t("common.clientClosed"))
+                    } else {
                         pill_base(Theme::TEXT_PRIMARY(), Theme::over_card(Theme::BADGE_BG()))
                             .child(div().text_color(Theme::WIN_TEXT()).child("●"))
-                            .child("LCU 在线"),
-                    ),
+                            .child("LCU 在线")
+                    }),
             )
     }
 
@@ -1081,12 +1089,35 @@ mod render_tests {
     struct HomeShell {
         summoner: Option<SummonerInfo>,
         ranked: Option<RankedStats>,
+        /// 对局中客户端已关闭：应沿用缓存数据而不是退回离线占位
+        client_closed: bool,
+    }
+
+    fn sample_summoner() -> SummonerInfo {
+        SummonerInfo {
+            account_id: None,
+            display_name: None,
+            game_name: Some("测试召唤师".to_string()),
+            tag_line: Some("0000".to_string()),
+            percent_complete_for_next_level: None,
+            privacy: None,
+            profile_icon_id: Some(29),
+            puuid: String::new(),
+            summoner_id: None,
+            summoner_level: Some(123),
+            xp_since_last_level: None,
+            xp_until_next_level: None,
+        }
     }
 
     impl Render for HomeShell {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            HomeView::new().render(
-                &ConnectionStatus::Connected {
+            let status = if self.client_closed {
+                ConnectionStatus::InGameClientClosed {
+                    summoner: Box::new(self.summoner.clone()),
+                }
+            } else {
+                ConnectionStatus::Connected {
                     info: LcuConnectionInfo {
                         pid: 1234,
                         port: 5678,
@@ -1094,10 +1125,17 @@ mod render_tests {
                         server: None,
                     },
                     summoner: Box::new(self.summoner.clone()),
-                },
+                }
+            };
+            HomeView::new().render(
+                &status,
                 self.summoner.as_ref(),
                 self.ranked.as_ref(),
-                "Lobby",
+                if self.client_closed {
+                    "InProgress"
+                } else {
+                    "Lobby"
+                },
                 |_: String, _: &mut Window, _: &mut App| {},
                 |_: &mut Window, _: &mut App| {},
                 |_: Route, _: &mut Window, _: &mut App| {},
@@ -1123,22 +1161,35 @@ mod render_tests {
                 ..Default::default()
             },
         );
-        let loaded = Some(SummonerInfo {
-            account_id: None,
-            display_name: None,
-            game_name: Some("测试召唤师".to_string()),
-            tag_line: Some("0000".to_string()),
-            percent_complete_for_next_level: None,
-            privacy: None,
-            profile_icon_id: Some(29),
-            puuid: String::new(),
-            summoner_id: None,
-            summoner_level: Some(123),
-            xp_since_last_level: None,
-            xp_until_next_level: None,
-        });
+        let loaded = Some(sample_summoner());
         for (summoner, ranked) in [(None, None), (loaded, Some(ranked))] {
-            let shell = cx.update(|_, cx| cx.new(|_| HomeShell { summoner, ranked }));
+            let shell = cx.update(|_, cx| {
+                cx.new(|_| HomeShell {
+                    summoner,
+                    ranked,
+                    client_closed: false,
+                })
+            });
+            cx.draw(
+                point(px(0.0), px(0.0)),
+                size(px(800.0), px(900.0)),
+                |_, _| shell.clone(),
+            );
+        }
+    }
+
+    /// 对局中客户端已关闭：首页沿用缓存数据（看板 + 快捷入口），阶段卡显示「客户端已关闭」
+    #[gpui::test]
+    fn renders_home_when_client_closed_in_game(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        for summoner in [None, Some(sample_summoner())] {
+            let shell = cx.update(|_, cx| {
+                cx.new(|_| HomeShell {
+                    summoner,
+                    ranked: None,
+                    client_closed: true,
+                })
+            });
             cx.draw(
                 point(px(0.0), px(0.0)),
                 size(px(800.0), px(900.0)),

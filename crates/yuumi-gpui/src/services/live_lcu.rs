@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Instant;
 use tokio::sync::{broadcast, watch, RwLock};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, Duration};
@@ -16,7 +17,8 @@ use yuumi_core::gameflow::team_builder::MapSide;
 use yuumi_core::lcu::{
     asset_cache::AssetCache,
     game_data::{fetch_game_data_assets, GameDataAssets},
-    monitor::{detect_lcu, LcuConnectionInfo},
+    monitor::{detect_lcu, is_game_process_running, LcuConnectionInfo},
+    sgp::{get_sgp_token_force_refresh, is_tencent_server},
     ws::{start_ws, LcuWsEvent, LcuWsHandle},
 };
 use yuumi_core::parsers::game_info::{
@@ -47,6 +49,8 @@ const IN_PROGRESS_DELAY: Duration = Duration::from_millis(800);
 const POST_GAME_HISTORY_DELAY: Duration = Duration::from_secs(3);
 /// 生涯页展示的近期对局条数（LCU 产品接口实际会多返回一场，统一裁剪）
 const CAREER_MATCH_LIMIT: usize = 20;
+/// 挂起态下游戏进程退出后，等待客户端回来的宽限期（对局结束后客户端会自动重启）
+const CLIENT_RETURN_GRACE: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ConnectionTransition {
@@ -54,6 +58,45 @@ enum ConnectionTransition {
     Connect,
     Disconnect,
     Reconnect,
+}
+
+/// 轮询循环单轮要执行的动作
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoopAction {
+    Keep,
+    Connect,
+    Reconnect,
+    /// LCU 进程退出但对局仍在进行：保留数据挂起，而不是按「客户端退出」拆除
+    Suspend,
+    Disconnect,
+}
+
+/// 根据连接状态迁移、挂起标记与游戏进程情况决定本轮动作
+fn resolve_tick_action(
+    suspended: bool,
+    transition: &ConnectionTransition,
+    lcu_detected: bool,
+    game_alive: bool,
+    game_gone_for: Option<Duration>,
+) -> LoopAction {
+    if !suspended {
+        return match transition {
+            ConnectionTransition::Disconnect if game_alive => LoopAction::Suspend,
+            ConnectionTransition::Keep => LoopAction::Keep,
+            ConnectionTransition::Connect => LoopAction::Connect,
+            ConnectionTransition::Reconnect => LoopAction::Reconnect,
+            ConnectionTransition::Disconnect => LoopAction::Disconnect,
+        };
+    }
+
+    // 挂起态下已无活跃连接：客户端回来即重建；对局结束且超过宽限期仍未回来才真正断开
+    if lcu_detected {
+        return LoopAction::Connect;
+    }
+    if !game_alive && game_gone_for.is_some_and(|gone| gone >= CLIENT_RETURN_GRACE) {
+        return LoopAction::Disconnect;
+    }
+    LoopAction::Keep
 }
 
 fn classify_connection_transition(
@@ -78,6 +121,36 @@ pub enum ConnectionStatus {
         info: LcuConnectionInfo,
         summoner: Box<Option<SummonerInfo>>,
     },
+    /// 对局进行中但客户端进程已退出（客户端开启了「在游戏期间关闭客户端」）：
+    /// LCU 接口不可用，但开局前拉取的数据与 SGP 令牌仍然有效，界面保持可用
+    InGameClientClosed {
+        summoner: Box<Option<SummonerInfo>>,
+    },
+}
+
+impl ConnectionStatus {
+    /// 当前登录的召唤师（已连接，或对局中客户端暂时关闭）
+    pub fn summoner(&self) -> Option<&SummonerInfo> {
+        match self {
+            ConnectionStatus::Connected { summoner, .. }
+            | ConnectionStatus::InGameClientClosed { summoner } => (**summoner).as_ref(),
+            _ => None,
+        }
+    }
+
+    /// 是否持有可继续展示的会话数据（已连接，或对局中客户端暂时关闭）。
+    /// 需要实时 LCU 的操作仍应只认 [`ConnectionStatus::Connected`]。
+    pub fn has_session(&self) -> bool {
+        matches!(
+            self,
+            ConnectionStatus::Connected { .. } | ConnectionStatus::InGameClientClosed { .. }
+        )
+    }
+
+    /// 对局进行中但客户端进程已退出（LCU 接口不可用，仅缓存数据与 SGP 查询可用）
+    pub fn is_in_game_client_closed(&self) -> bool {
+        matches!(self, ConnectionStatus::InGameClientClosed { .. })
+    }
 }
 
 /// 实时分发的 LCU 领域事件
@@ -147,6 +220,9 @@ pub struct LiveLcuService {
     connection_gen: Arc<std::sync::atomic::AtomicU64>,
     /// 当前连接已确认的召唤师 PUUID
     active_owner_puuid: Arc<RwLock<Option<String>>>,
+    /// 对局中客户端已关闭期间保留的 LCU 连接凭据：仅供 SGP 战绩查询复用缓存令牌与
+    /// 大区信息，不对 LCU 发起请求；客户端回来或真正断开时清空
+    suspended_client: Arc<RwLock<Option<yuumi_core::lcu::client::LcuClient>>>,
 }
 
 impl LiveLcuService {
@@ -183,6 +259,7 @@ impl LiveLcuService {
             ws_handle: Arc::new(RwLock::new(None)),
             connection_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             active_owner_puuid: Arc::new(RwLock::new(None)),
+            suspended_client: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -260,6 +337,12 @@ impl LiveLcuService {
     /// 获取当前的 LcuClient（若已连接）
     pub async fn get_client(&self) -> Option<yuumi_core::lcu::client::LcuClient> {
         self.client.read().await.clone()
+    }
+
+    /// 对局中客户端已关闭时可用的 SGP 查询凭据（其它状态为 None）。
+    /// 只应交给 `fetch_match_history_sgp` 这类不回 LCU 的远程查询，不能用于 LCU 请求。
+    pub async fn sgp_only_client(&self) -> Option<yuumi_core::lcu::client::LcuClient> {
+        self.suspended_client.read().await.clone()
     }
 
     /// 获取当前预加载的 GameDataAssets
@@ -465,17 +548,47 @@ impl LiveLcuService {
 
     async fn run_loop(&self) {
         let mut active_info: Option<LcuConnectionInfo> = None;
+        // 对局中客户端已退出后的挂起态：游戏进程存活期间保留已拉取的数据，等客户端回来再重建
+        let mut suspended = false;
+        let mut game_gone_at: Option<Instant> = None;
 
         loop {
             let detected = detect_lcu();
-            match classify_connection_transition(active_info.as_ref(), detected.as_ref()) {
-                ConnectionTransition::Keep => {}
-                ConnectionTransition::Disconnect => {
+            // 仅在 LCU 缺席时探测游戏进程：用于判定是否挂起，以及挂起期间对局是否已结束
+            let game_alive = detected.is_none()
+                && is_in_game_phase(&self.current_phase.read().await)
+                && is_game_process_running();
+            if !suspended || game_alive {
+                game_gone_at = None;
+            } else if game_gone_at.is_none() {
+                game_gone_at = Some(Instant::now());
+            }
+
+            let transition =
+                classify_connection_transition(active_info.as_ref(), detected.as_ref());
+            match resolve_tick_action(
+                suspended,
+                &transition,
+                detected.is_some(),
+                game_alive,
+                game_gone_at.as_ref().map(Instant::elapsed),
+            ) {
+                LoopAction::Keep => {}
+                LoopAction::Suspend => {
+                    log::info!(
+                        "[LiveLcu] LCU 进程已退出但对局仍在进行（客户端可能在游戏期间关闭），保留已拉取的数据"
+                    );
+                    self.suspend_active().await;
+                    active_info = None;
+                    suspended = true;
+                }
+                LoopAction::Disconnect => {
                     log::info!("[LiveLcu] LCU 进程已退出，重置连接状态");
                     self.disconnect_active().await;
                     active_info = None;
+                    suspended = false;
                 }
-                ConnectionTransition::Reconnect => {
+                LoopAction::Reconnect => {
                     if let (Some(prev), Some(next)) = (active_info.as_ref(), detected.as_ref()) {
                         log::info!(
                             "[LiveLcu] 检测到 LCU 连接身份变化: pid {} -> {}, port {} -> {}，执行断开并重建",
@@ -487,11 +600,16 @@ impl LiveLcuService {
                     }
                     self.disconnect_active().await;
                     active_info = None;
+                    suspended = false;
                     if let Some(info) = detected {
                         active_info = self.connect_with_info(info).await;
                     }
                 }
-                ConnectionTransition::Connect => {
+                LoopAction::Connect => {
+                    if suspended {
+                        log::info!("[LiveLcu] 挂起期间客户端已回来，重建连接");
+                    }
+                    suspended = false;
                     if let Some(info) = detected {
                         active_info = self.connect_with_info(info).await;
                     }
@@ -509,6 +627,8 @@ impl LiveLcuService {
             info.port
         );
         let _ = self.status.send(ConnectionStatus::Connecting);
+        // LCU 已可用，SGP 查询回到常规流程，不再需要挂起期间保留的凭据
+        *self.suspended_client.write().await = None;
 
         let Ok(client) = yuumi_core::lcu::client::LcuClient::new(
             info.pid,
@@ -638,6 +758,11 @@ impl LiveLcuService {
             .event_tx
             .send(LiveLcuEvent::GamePhaseChanged(initial_game_phase));
 
+        // 重连时已处于对局：趁 LCU 仍在预先换取 SGP 令牌，客户端随后关闭也能撑住整局战绩查询
+        if is_in_game_phase(&initial_phase) {
+            self.spawn_sgp_token_preload();
+        }
+
         // 处于选人阶段时，主动拉取一次会话以激活 BP Agent 与 UI
         if initial_phase == "ChampSelect" {
             if let Ok(val) = client.get("/lol-champ-select/v1/session").await {
@@ -676,6 +801,70 @@ impl LiveLcuService {
         Some(info)
     }
 
+    /// 开局阶段预先向 LCU 换一枚 SGP accessToken。客户端若开启「在游戏期间关闭客户端」，
+    /// 开局后 LCU 即退出、无法再换取令牌；提前刷新可让对局期间的 SGP 战绩查询覆盖整局。
+    fn spawn_sgp_token_preload(&self) {
+        let this = self.clone();
+        tokio::spawn(async move {
+            let Some(client) = this.client.read().await.clone() else {
+                return;
+            };
+            let Some(server) = client.server.as_deref().map(str::to_lowercase) else {
+                return;
+            };
+            if !is_tencent_server(&server) {
+                return;
+            }
+            let auth = yuumi_core::lcu::client::build_auth_header(&client.token);
+            match get_sgp_token_force_refresh(client.port, &auth).await {
+                Ok(_) => log::debug!(
+                    "[LiveLcu] 已预先换取 SGP accessToken，客户端在游戏期间关闭后仍可查询战绩"
+                ),
+                Err(e) => log::debug!("[LiveLcu] 预先换取 SGP accessToken 失败: {}", e),
+            }
+        });
+    }
+
+    /// LCU 进程在对局进行中退出（客户端开启了「在游戏期间关闭客户端」）：
+    /// 只停掉依赖 LCU 的部件，保留已拉取的数据、资源字典与 SGP 令牌，
+    /// 等客户端在对局结束后回来再重建连接。
+    async fn suspend_active(&self) {
+        self.connection_gen
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let summoner = match &*self.status.borrow() {
+            ConnectionStatus::Connected { summoner, .. } => summoner.clone(),
+            _ => Box::new(None),
+        };
+
+        if let Some(ws) = self.ws_handle.write().await.take() {
+            ws.cancel();
+        }
+        self.asset_cache.set_lcu_client(None);
+        // 保留连接凭据：对局期间战绩查询只走 SGP（复用缓存令牌与大区信息），不回 LCU
+        let client = self.client.write().await.take();
+        *self.suspended_client.write().await = client;
+        self.supervisor.cancel_all().await;
+
+        // 取消依赖 LCU 的在途拉取任务
+        if let Some(task) = self.game_info_task.write().await.take() {
+            task.abort();
+        }
+        if let Some(task) = self.career_refresh_task.write().await.take() {
+            task.abort();
+        }
+
+        // 关闭 Agent Worker：先取出（释放锁）再带超时等待，避免跨 await 持锁
+        let runtime = { self.agent_runtime.write().await.take() };
+        if let Some(runtime) = runtime {
+            runtime.shutdown().await;
+        }
+
+        let _ = self.lifecycle.on_phase_changed("None").await;
+        let status = ConnectionStatus::InGameClientClosed { summoner };
+        let _ = self.status.send(status.clone());
+        let _ = self.event_tx.send(LiveLcuEvent::ConnectionChanged(status));
+    }
+
     async fn disconnect_active(&self) {
         self.connection_gen
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -685,6 +874,7 @@ impl LiveLcuService {
             ws.cancel();
         }
         yuumi_core::lcu::sgp::clear_sgp_token_cache();
+        *self.suspended_client.write().await = None;
         self.asset_cache.set_lcu_client(None);
         *self.client.write().await = None;
         self.game_data_synced_from_lcu
@@ -792,6 +982,8 @@ impl LiveLcuService {
                             .await;
                     }
                     GamePhase::GameStart | GamePhase::InProgress | GamePhase::Reconnect => {
+                        // 客户端可能随后在游戏期间关闭：趁 LCU 仍在预先换取 SGP 令牌
+                        self.spawn_sgp_token_preload();
                         self.schedule_game_info_refresh(phase_str, IN_PROGRESS_DELAY)
                             .await;
                     }
@@ -1948,6 +2140,127 @@ mod tests {
         let reconnected_bp_cfg = service.auto_bp_cfg.borrow().clone();
         assert!(!reconnected_match_cfg.auto_accept);
         assert!(!reconnected_bp_cfg.auto_ban);
+    }
+
+    #[test]
+    fn tick_action_suspends_while_game_runs_and_resumes_when_client_returns() {
+        let info = LcuConnectionInfo {
+            pid: 1001,
+            port: 50001,
+            token: "tok_a".into(),
+            server: None,
+        };
+
+        // 未挂起：LCU 消失时，游戏进程仍在才挂起，否则按「客户端退出」断开
+        let gone = classify_connection_transition(Some(&info), None);
+        assert_eq!(
+            resolve_tick_action(false, &gone, false, true, None),
+            LoopAction::Suspend
+        );
+        assert_eq!(
+            resolve_tick_action(false, &gone, false, false, None),
+            LoopAction::Disconnect
+        );
+
+        // 其余迁移不受游戏进程影响
+        let keep = classify_connection_transition(Some(&info), Some(&info));
+        assert_eq!(
+            resolve_tick_action(false, &keep, true, true, None),
+            LoopAction::Keep
+        );
+        let connect = classify_connection_transition(None, Some(&info));
+        assert_eq!(
+            resolve_tick_action(false, &connect, true, true, None),
+            LoopAction::Connect
+        );
+
+        // 挂起态：客户端一回来就重建连接，与游戏是否结束无关
+        let none = classify_connection_transition(None, None);
+        assert_eq!(
+            resolve_tick_action(true, &none, true, true, None),
+            LoopAction::Connect
+        );
+        assert_eq!(
+            resolve_tick_action(true, &none, true, false, Some(CLIENT_RETURN_GRACE)),
+            LoopAction::Connect
+        );
+
+        // 挂起态：游戏仍在进行则继续挂起
+        assert_eq!(
+            resolve_tick_action(true, &none, false, true, None),
+            LoopAction::Keep
+        );
+        // 游戏已结束：宽限期内继续等客户端回来，超过宽限期才真正断开
+        assert_eq!(
+            resolve_tick_action(true, &none, false, false, None),
+            LoopAction::Keep
+        );
+        assert_eq!(
+            resolve_tick_action(
+                true,
+                &none,
+                false,
+                false,
+                Some(CLIENT_RETURN_GRACE - Duration::from_millis(1))
+            ),
+            LoopAction::Keep
+        );
+        assert_eq!(
+            resolve_tick_action(true, &none, false, false, Some(CLIENT_RETURN_GRACE)),
+            LoopAction::Disconnect
+        );
+    }
+
+    #[tokio::test]
+    async fn suspend_keeps_cached_data_while_disconnect_clears_it() {
+        let asset_cache = Arc::new(AssetCache::new(None));
+        let service = LiveLcuService::new(asset_cache);
+
+        // 模拟已连接并处于对局中
+        let client =
+            yuumi_core::lcu::client::LcuClient::new(1, 50001, "tok".into(), Some("HN1".into()))
+                .unwrap();
+        *service.client.write().await = Some(client);
+        *service.game_data_assets.write().await = Some(Arc::new(GameDataAssets::default()));
+        *service.current_phase.write().await = "InProgress".to_string();
+        // watch 通道没有接收端时 send 不会写入新值；运行期由 CloudTasks 常驻订阅，这里同样保活
+        let _status_rx = service.subscribe_status();
+        let mut events = service.subscribe_events();
+
+        service.suspend_active().await;
+        assert!(
+            service.get_client().await.is_none(),
+            "挂起后不得再对 LCU 发起请求"
+        );
+        assert!(
+            service.sgp_only_client().await.is_some(),
+            "挂起期间保留 SGP 查询凭据"
+        );
+        assert!(
+            service.get_game_data_assets().await.is_some(),
+            "挂起期间保留资源字典"
+        );
+        assert_eq!(service.get_current_phase().await, "InProgress");
+        assert!(matches!(
+            &*service.status.borrow(),
+            ConnectionStatus::InGameClientClosed { .. }
+        ));
+        assert!(matches!(
+            events.try_recv(),
+            Ok(LiveLcuEvent::ConnectionChanged(
+                ConnectionStatus::InGameClientClosed { .. }
+            ))
+        ));
+
+        // 对局结束且客户端未回来：真正断开时全部清空
+        service.disconnect_active().await;
+        assert!(service.sgp_only_client().await.is_none());
+        assert!(service.get_game_data_assets().await.is_none());
+        assert_eq!(service.get_current_phase().await, "None");
+        assert!(matches!(
+            &*service.status.borrow(),
+            ConnectionStatus::Disconnected
+        ));
     }
 
     #[test]
