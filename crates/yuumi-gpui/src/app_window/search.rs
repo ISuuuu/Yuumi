@@ -187,6 +187,12 @@ impl MainWindow {
     }
 
     fn upload_current_search_page(&self) {
+        // 批量上传要经 LCU 拉取对局数据：未连接（含对局中客户端已关闭）时不触发，
+        // 否则挂起态翻页、切换上传开关都会弹「上传异常: LCU 未连接」
+        if !matches!(self.connection_status, ConnectionStatus::Connected { .. }) {
+            log::debug!("[Upload] 跳过：LCU 未连接");
+            return;
+        }
         let Some(owner) = self.own_summoner.as_ref() else {
             log::debug!("[Upload] 跳过：本机召唤师未连接");
             return;
@@ -216,17 +222,31 @@ impl MainWindow {
         target_game_id: Option<u64>,
         cx: &mut Context<Self>,
     ) {
-        self.perform_search_with_target(query, target_game_id, cx);
+        self.navigate_to_search_with_puuid(query, None, target_game_id, cx);
+    }
+
+    /// 同 [`Self::navigate_to_search`]，但携带已知 puuid：
+    /// 对局中客户端已关闭（LCU 不可用）时仅凭 puuid 经 SGP 查询战绩；LCU 可用时仍按昵称搜索
+    pub(super) fn navigate_to_search_with_puuid(
+        &mut self,
+        query: &str,
+        known_puuid: Option<String>,
+        target_game_id: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
+        self.perform_search_with_target(query, known_puuid, target_game_id, cx);
         self.switch_route(Route::Search, cx);
     }
 
     pub(super) fn perform_search(&mut self, query: &str, cx: &mut Context<Self>) {
-        self.perform_search_with_target(query, None, cx);
+        self.perform_search_with_target(query, None, None, cx);
     }
 
+    /// `known_puuid` 仅在 LCU 不可用时参与（经 SGP 查询）；LCU 可用时行为与按昵称搜索一致
     pub(super) fn perform_search_with_target(
         &mut self,
         query: &str,
+        known_puuid: Option<String>,
         target_game_id: Option<u64>,
         cx: &mut Context<Self>,
     ) {
@@ -258,6 +278,8 @@ impl MainWindow {
 
         let live_service = self.live_service.clone();
         let query_name = trimmed.clone();
+        // 已知 puuid（去空白后非空才保留）：LCU 不可用时凭它经 SGP 查询战绩
+        let known_puuid = known_puuid.filter(|p| !p.trim().is_empty());
         // [P1-3] 拉取范围至少覆盖生涯页设置的对局数量：生涯第 11~50 场跳转查询页时才能命中
         let fetch_end = self
             .app_config
@@ -269,6 +291,89 @@ impl MainWindow {
         cx.spawn(async move |entity, cx| {
             let client_opt = live_service.get_client().await;
             let assets_opt = live_service.get_game_data_assets().await;
+
+            // 对局中客户端已关闭（LCU 不可用）：凭已知 puuid 仅经 SGP 查询战绩，不回本地 LCU。
+            // 挂起凭据或资源缺失时落到下方原有的未连接提示。
+            if client_opt.is_none() && known_puuid.is_some() {
+                if let (Some(puuid), Some(client), Some(assets)) = (
+                    known_puuid.as_deref(),
+                    live_service.sgp_only_client().await,
+                    assets_opt.clone(),
+                ) {
+                    match yuumi_core::parsers::match_parser::fetch_match_history_sgp_cached(
+                        &client, puuid, 0, fetch_end, &assets,
+                    )
+                    .await
+                    {
+                        Ok(matches) => {
+                            let items: Vec<MatchItem> =
+                                matches.into_iter().map(MatchItem::new).collect();
+                            let selected_game_id = target_game_id
+                                .filter(|tgid| items.iter().any(|m| m.display.game_id == *tgid))
+                                .or_else(|| items.first().map(|m| m.display.game_id));
+
+                            let _ = entity.update(cx, |this, cx| {
+                                if this.search_view.search_generation != current_gen {
+                                    return;
+                                }
+                                // B03 规范：仅在查询成功后才将查询串存入历史记录
+                                this.search_view.save_to_history(&query_name);
+                                // SGP 路径拿不到召唤师资料：展示名沿用查询串，summoner_id 置 0
+                                this.search_view.set_search_results(
+                                    query_name.clone(),
+                                    puuid.to_string(),
+                                    0,
+                                    items,
+                                );
+                                this.search_view.loaded_game_index =
+                                    (fetch_end as usize + 1).max(this.search_view.matches.len());
+                                // 列表图标异步预热（与渲染同源路径），避免右栏只显示占位文字
+                                let list_paths = match_list_asset_paths(&this.search_view.matches);
+                                prewarm_assets(list_paths, cx);
+                                // 对局上传要经 LCU 拉取数据，LCU 不可用时不触发
+                                if let Some(gid) = selected_game_id {
+                                    this.search_view.selected_game_id = Some(gid);
+                                }
+                                // 若跳转后直接处于第 2 页及以上，触发预载下一批
+                                this.check_and_trigger_prefetch(cx);
+                                cx.notify();
+                            });
+
+                            // 3. 异步拉取详情填入 details_cache（只读缓存令牌，不回本地 LCU）
+                            if let Some(gid) = selected_game_id {
+                                if let Ok(detail) =
+                                    yuumi_core::parsers::match_detail::fetch_game_detail_sgp(
+                                        &client, gid, &assets, true,
+                                    )
+                                    .await
+                                {
+                                    let _ = entity.update(cx, |this, cx| {
+                                        if this.search_view.search_generation == current_gen {
+                                            this.search_view
+                                                .insert_game_detail(gid, detail.clone());
+                                            this.load_detail_ranks(&detail, cx);
+                                            // 详情 10 人全套图标预热
+                                            prewarm_assets(match_detail_asset_paths(&detail), cx);
+                                            cx.notify();
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            log::warn!("[MainWindow] LCU 不可用，经 SGP 查询战绩失败: {}", e);
+                            let _ = entity.update(cx, |this, cx| {
+                                if this.search_view.search_generation == current_gen {
+                                    this.search_view
+                                        .set_search_error(format!("获取战绩失败: {}", e));
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    }
+                    return;
+                }
+            }
 
             let (client, assets) = match (client_opt, assets_opt) {
                 (Some(c), Some(a)) => (c, a),
@@ -406,27 +511,52 @@ impl MainWindow {
 
         let live_service = self.live_service.clone();
         cx.spawn(async move |entity, cx| {
-            let client_opt = live_service.get_client().await;
+            let lcu_client = live_service.get_client().await;
             let assets_opt = live_service.get_game_data_assets().await;
 
-            if let (Some(client), Some(assets)) = (client_opt, assets_opt) {
-                if let Ok(detail) =
-                    yuumi_core::parsers::match_detail::fetch_game_detail(&client, game_id, &assets)
-                        .await
-                {
-                    let _ = entity.update(cx, |this, cx| {
-                        if this.search_view.select_request_id == req_id {
-                            this.search_view.insert_game_detail(game_id, detail.clone());
-                            this.load_detail_ranks(&detail, cx);
-                            // 详情 10 人全套图标预热
-                            prewarm_assets(match_detail_asset_paths(&detail), cx);
-                            this.search_view.is_loading_detail = false;
-                            this.search_view.detail_error = None;
-                            cx.notify();
+            let detail_res = match (lcu_client, assets_opt) {
+                (Some(client), Some(assets)) => {
+                    // 先走 LCU，失败再降级 SGP（常规取令牌，支持 401 强刷重试）
+                    match yuumi_core::parsers::match_detail::fetch_game_detail(
+                        &client, game_id, &assets,
+                    )
+                    .await
+                    {
+                        Ok(d) => Ok(d),
+                        Err(_) => {
+                            yuumi_core::parsers::match_detail::fetch_game_detail_sgp(
+                                &client, game_id, &assets, false,
+                            )
+                            .await
                         }
-                    });
-                    return;
+                    }
                 }
+                // 对局中客户端已关闭：用挂起期间保留的凭据仅经 SGP 查询，不回本地 LCU
+                (None, Some(assets)) => match live_service.sgp_only_client().await {
+                    Some(client) => {
+                        yuumi_core::parsers::match_detail::fetch_game_detail_sgp(
+                            &client, game_id, &assets, true,
+                        )
+                        .await
+                    }
+                    None => Err("LCU 不可用".to_string()),
+                },
+                _ => Err("资源未就绪".to_string()),
+            };
+
+            if let Ok(detail) = detail_res {
+                let _ = entity.update(cx, |this, cx| {
+                    if this.search_view.select_request_id == req_id {
+                        this.search_view.insert_game_detail(game_id, detail.clone());
+                        this.load_detail_ranks(&detail, cx);
+                        // 详情 10 人全套图标预热
+                        prewarm_assets(match_detail_asset_paths(&detail), cx);
+                        this.search_view.is_loading_detail = false;
+                        this.search_view.detail_error = None;
+                        cx.notify();
+                    }
+                });
+                return;
             }
 
             let _ = entity.update(cx, |this, cx| {
@@ -462,21 +592,30 @@ impl MainWindow {
 
         // 已就绪：直接触发客户端播放
         if matches!(current, ReplayState::Watch) {
-            // 对照 Vue D07：已就绪点击播放
-            self.toast(ToastKind::Info, "正在启动对局回放...", cx);
             cx.spawn(async move |entity, cx| {
-                if let Some(client) = live.get_client().await {
-                    if let Err(e) =
-                        yuumi_core::parsers::replay::watch_game_replay(&client, game_id).await
-                    {
-                        log::error!("[MainWindow] 启动回放失败: {}", e);
-                        let _ = entity.update(cx, |this, cx| {
-                            crate::replay_store::set_replay_state(game_id, ReplayState::Error);
-                            // 对照 Vue D08
-                            this.toast(ToastKind::Error, format!("启动回放失败: {}", e), cx);
-                            cx.notify();
-                        });
-                    }
+                // 对照 Vue D07：已就绪点击播放。确认客户端可用后再提示，避免提示后毫无反应
+                let Some(client) = live.get_client().await else {
+                    // 回放只是这次没启动成，不置 Error：客户端恢复后可再次点击
+                    let _ = entity.update(cx, |this, cx| {
+                        this.toast(ToastKind::Warning, this.lcu_unavailable_hint(), cx);
+                        cx.notify();
+                    });
+                    return;
+                };
+                let _ = entity.update(cx, |this, cx| {
+                    this.toast(ToastKind::Info, "正在启动对局回放...", cx);
+                    cx.notify();
+                });
+                if let Err(e) =
+                    yuumi_core::parsers::replay::watch_game_replay(&client, game_id).await
+                {
+                    log::error!("[MainWindow] 启动回放失败: {}", e);
+                    let _ = entity.update(cx, |this, cx| {
+                        crate::replay_store::set_replay_state(game_id, ReplayState::Error);
+                        // 对照 Vue D08
+                        this.toast(ToastKind::Error, format!("启动回放失败: {}", e), cx);
+                        cx.notify();
+                    });
                 }
             })
             .detach();
@@ -809,6 +948,10 @@ impl MainWindow {
                             this.search_view.is_loading_more = false;
                             this.search_view.is_page_switching = false;
                             this.search_view.pending_next_page = None;
+                            // 用户在等翻页，不能静默结束：说明当前无法翻页的原因
+                            if is_page_switch {
+                                this.toast(ToastKind::Warning, this.lcu_unavailable_hint(), cx);
+                            }
                             cx.notify();
                         }
                     });
@@ -882,11 +1025,19 @@ impl MainWindow {
                         fetch_beg,
                         fetch_end
                     );
-                    match yuumi_core::parsers::match_parser::fetch_match_history_sgp(
-                        &client, &puuid, fetch_beg, fetch_end, &assets,
-                    )
-                    .await
-                    {
+                    // 仅 SGP 模式只读缓存令牌，不撞已关闭的本地端口
+                    let sgp_result = if sgp_only {
+                        yuumi_core::parsers::match_parser::fetch_match_history_sgp_cached(
+                            &client, &puuid, fetch_beg, fetch_end, &assets,
+                        )
+                        .await
+                    } else {
+                        yuumi_core::parsers::match_parser::fetch_match_history_sgp(
+                            &client, &puuid, fetch_beg, fetch_end, &assets,
+                        )
+                        .await
+                    };
+                    match sgp_result {
                         Ok(sgp_raw) => {
                             new_games = sgp_raw
                                 .into_iter()
@@ -1203,7 +1354,9 @@ impl MainWindow {
                     let is_bot = summoner_id == 0
                         && (puuid.is_empty() || puuid == "00000000-0000-0000-0000-000000000000");
                     if !is_bot && !name.trim().is_empty() {
-                        this.perform_search(&name, cx);
+                        // 对局中客户端已关闭时凭 puuid 经 SGP 查询；LCU 可用时仍按昵称搜索
+                        let known_puuid = (!puuid.trim().is_empty()).then_some(puuid);
+                        this.perform_search_with_target(&name, known_puuid, None, cx);
                     }
                 });
             },

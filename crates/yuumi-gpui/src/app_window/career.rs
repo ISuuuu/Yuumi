@@ -97,6 +97,12 @@ impl MainWindow {
             let Some(client) = live.get_client().await else {
                 let _ = entity.update(cx, |this, cx| {
                     this.career_view.recent_teammates_loading = false;
+                    // 对局详情要经 LCU 逐局拉取：客户端不可用时说明原因，而不是停在空面板
+                    this.toast(
+                        ToastKind::Warning,
+                        this.lcu_unavailable_hint().to_string(),
+                        cx,
+                    );
                     cx.notify();
                 });
                 return;
@@ -620,6 +626,15 @@ impl MainWindow {
         first_name: String,
         cx: &mut Context<Self>,
     ) {
+        // 战利品写操作只走 LCU：客户端不可用时直接说明原因，不展示注定失败的进度面板
+        if !matches!(self.connection_status, ConnectionStatus::Connected { .. }) {
+            self.toast(
+                ToastKind::Warning,
+                self.lcu_unavailable_hint().to_string(),
+                cx,
+            );
+            return;
+        }
         self.career_view.loot_progress = Some(LootProgress {
             title: title.clone(),
             current: 0,
@@ -703,8 +718,14 @@ impl MainWindow {
             Some(summoner) => summoner.full_name(),
             None => return,
         };
-
-        self.navigate_to_search(&name, None, cx);
+        // 对局中客户端已关闭时凭 puuid 经 SGP 查询战绩
+        let puuid = self
+            .career_view
+            .summoner
+            .as_ref()
+            .map(|s| s.puuid.clone())
+            .filter(|p| !p.trim().is_empty());
+        self.navigate_to_search_with_puuid(&name, puuid, None, cx);
     }
 
     /// 进入查看他人生涯模式
@@ -772,8 +793,9 @@ impl MainWindow {
                 let fetched = match (sgp_client, live.get_game_data_assets().await) {
                     (Some(client), Some(assets)) => {
                         let end_idx = (limit as u32).saturating_sub(1);
+                        // 只读缓存令牌：令牌过期后不回撞已关闭的本地端口
                         Some(
-                            yuumi_core::parsers::match_parser::fetch_match_history_sgp(
+                            yuumi_core::parsers::match_parser::fetch_match_history_sgp_cached(
                                 &client, &puuid, 0, end_idx, &assets,
                             )
                             .await,
@@ -1004,7 +1026,14 @@ impl MainWindow {
                         .as_ref()
                         .map(|s| s.full_name())
                         .unwrap_or_default();
-                    this.navigate_to_search(&summoner_name, Some(game_id), cx);
+                    // 对局中客户端已关闭时凭 puuid 经 SGP 查询战绩
+                    let puuid = this
+                        .career_view
+                        .summoner
+                        .as_ref()
+                        .map(|s| s.puuid.clone())
+                        .filter(|p| !p.trim().is_empty());
+                    this.navigate_to_search_with_puuid(&summoner_name, puuid, Some(game_id), cx);
                 });
             },
             move |_window, app| {
