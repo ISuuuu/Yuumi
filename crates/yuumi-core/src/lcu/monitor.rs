@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::LazyLock;
@@ -55,6 +55,85 @@ pub fn detect_lcu() -> Option<LcuConnectionInfo> {
         })
 }
 
+/// 单轮进程探测快照（一次进程刷新同时产出 LCU 凭据、后端存活与游戏进程状态）
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessProbeSnapshot {
+    pub detected: Option<LcuConnectionInfo>,
+    /// 后端 LCU 进程（LeagueClient.exe）是否存活
+    pub league_client_alive: bool,
+    /// 前端界面进程（LeagueClientUx.exe）是否存活
+    pub league_client_ux_alive: bool,
+    /// 对局游戏进程（League of Legends.exe）是否存活
+    pub game_alive: bool,
+}
+
+/// 判断进程名（已转小写）是否为对局游戏进程（League of Legends.exe）
+fn is_game_process_name(name_lower: &str) -> bool {
+    name_lower == "league of legends.exe" || name_lower == "league of legends"
+}
+
+/// 判断进程名（已转小写）是否为后端 LCU 进程（LeagueClient.exe）
+fn is_league_client_name(name_lower: &str) -> bool {
+    name_lower == "leagueclient.exe" || name_lower == "leagueclient"
+}
+
+/// 判断进程名（已转小写）是否为前端界面进程（LeagueClientUx.exe）
+fn is_league_client_ux_name(name_lower: &str) -> bool {
+    name_lower == "leagueclientux.exe" || name_lower == "leagueclientux"
+}
+
+/// 单次刷新进程表完成一轮探测：同时产出 LCU 凭据、后端/前端进程存活与游戏进程存活
+/// （`check_game` 为 false 时不判定游戏进程，`game_alive` 恒为 false）。
+///
+/// 客户端勾选「在游戏期间关闭客户端」后退出的只是前端 `LeagueClientUx.exe`，
+/// 持有 lockfile 并监听 LCU 端口的后端 `LeagueClient.exe` 仍在运行：此时凭据可经 lockfile
+/// 读出，但缺少 UX 命令行里的 server，故用上次持久化的同端点凭据回填。
+pub fn probe_processes(check_game: bool) -> ProcessProbeSnapshot {
+    let mut sys = System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+
+    let mut league_client_alive = false;
+    let mut league_client_ux_alive = false;
+    let mut game_alive = false;
+    for process in sys.processes().values() {
+        let name = process.name().to_string_lossy().to_lowercase();
+        if is_league_client_ux_name(&name) {
+            league_client_ux_alive = true;
+        } else if is_league_client_name(&name) {
+            league_client_alive = true;
+        } else if check_game && is_game_process_name(&name) {
+            game_alive = true;
+        }
+    }
+
+    let mut cached_dir = None;
+    let mut detected = find_via_lockfile(&sys, &mut cached_dir)
+        .or_else(|| find_via_cmdline(&sys))
+        .map(|(pid, port, token, server)| LcuConnectionInfo {
+            pid,
+            port,
+            token,
+            server,
+        });
+
+    if let Some(info) = detected.as_mut() {
+        if info.server.is_none() {
+            if let Some(cached) = load_last_lcu_connection() {
+                if cached.port == info.port && cached.token == info.token {
+                    info.server = cached.server;
+                }
+            }
+        }
+    }
+
+    ProcessProbeSnapshot {
+        detected,
+        league_client_alive,
+        league_client_ux_alive,
+        game_alive,
+    }
+}
+
 /// 判断对局游戏进程（League of Legends.exe）是否在运行（同步函数，内部刷新一次进程列表）。
 ///
 /// 客户端开启「在游戏期间关闭客户端」后，LCU 进程会在开局后退出而游戏进程仍然存活，
@@ -62,12 +141,9 @@ pub fn detect_lcu() -> Option<LcuConnectionInfo> {
 pub fn is_game_process_running() -> bool {
     let mut sys = System::new();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-    sys.processes().values().any(|p| {
-        p.name()
-            .to_string_lossy()
-            .to_lowercase()
-            .starts_with("league of legends")
-    })
+    sys.processes()
+        .values()
+        .any(|p| is_game_process_name(&p.name().to_string_lossy().to_lowercase()))
 }
 
 /// 启动 LCU 进程轮询监测器。
@@ -364,16 +440,25 @@ static RE_AUTH_TOKEN: LazyLock<regex_lite::Regex> =
 static RE_PLATFORM_ID: LazyLock<regex_lite::Regex> =
     LazyLock::new(|| regex_lite::Regex::new(r#"--rso_platform_id=([^"\s]+)"#).unwrap());
 
+/// 定位 LCU 安装目录：优先取前端 LeagueClientUx.exe 所在目录，
+/// UX 已关闭时回退到后端 LeagueClient.exe 所在目录（lockfile 仍在此处）
 fn find_lcu_exe_dir(sys: &System) -> Option<PathBuf> {
+    let mut fallback_lc_dir: Option<PathBuf> = None;
     for process in sys.processes().values() {
         let name = process.name().to_string_lossy().to_lowercase();
-        if name == "leagueclientux.exe" || name == "leagueclientux" {
+        if is_league_client_ux_name(&name) {
             if let Some(exe_path) = process.exe() {
-                return exe_path.parent().map(|p| p.to_path_buf());
+                if let Some(dir) = exe_path.parent() {
+                    return Some(dir.to_path_buf());
+                }
+            }
+        } else if fallback_lc_dir.is_none() && is_league_client_name(&name) {
+            if let Some(exe_path) = process.exe() {
+                fallback_lc_dir = exe_path.parent().map(|p| p.to_path_buf());
             }
         }
     }
-    None
+    fallback_lc_dir
 }
 
 fn extract_server_from_sys(sys: &System) -> Option<String> {
@@ -463,6 +548,81 @@ pub async fn probe_lcu_readiness(port: u16, token: &str) -> Result<(), String> {
         "LCU HTTP 服务器在 {} 次探测后仍未就绪",
         PROBE_MAX_RETRIES
     ))
+}
+
+fn last_lcu_cache_path() -> PathBuf {
+    crate::runtime::app_data_dir()
+        .join("cache")
+        .join("last_lcu_connection.json")
+}
+
+/// 原子写入最近一次有效 LCU 连接凭据（供 UX 关闭期间重启 Yuumi 或回填 server 复用）
+pub fn save_last_lcu_connection(info: &LcuConnectionInfo) {
+    save_last_lcu_connection_at(&last_lcu_cache_path(), info);
+}
+
+/// 读取最近一次持久化的 LCU 连接凭据
+pub fn load_last_lcu_connection() -> Option<LcuConnectionInfo> {
+    load_last_lcu_connection_at(&last_lcu_cache_path())
+}
+
+/// 清除持久化的 LCU 连接凭据
+pub fn clear_last_lcu_connection() {
+    clear_last_lcu_connection_at(&last_lcu_cache_path());
+}
+
+fn save_last_lcu_connection_at(path: &Path, info: &LcuConnectionInfo) {
+    if let Some(parent) = path.parent() {
+        if let Err(e) = std::fs::create_dir_all(parent) {
+            log::warn!("[LCU] 创建凭据缓存目录失败 {}: {}", parent.display(), e);
+            return;
+        }
+    }
+    let json = match serde_json::to_vec(info) {
+        Ok(json) => json,
+        Err(e) => {
+            log::warn!("[LCU] 序列化 LCU 连接凭据失败: {}", e);
+            return;
+        }
+    };
+    // 先写临时文件再 rename，避免中断时留下半截 JSON
+    let tmp = path.with_extension("json.tmp");
+    if let Err(e) = std::fs::write(&tmp, json) {
+        log::warn!("[LCU] 写入 LCU 凭据临时文件失败 {}: {}", tmp.display(), e);
+        return;
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        log::warn!("[LCU] 替换 LCU 凭据缓存文件失败 {}: {}", path.display(), e);
+    }
+}
+
+fn load_last_lcu_connection_at(path: &Path) -> Option<LcuConnectionInfo> {
+    let bytes = std::fs::read(path).ok()?;
+    match serde_json::from_slice(&bytes) {
+        Ok(info) => Some(info),
+        Err(e) => {
+            log::warn!("[LCU] 解析 LCU 凭据缓存失败 {}: {}", path.display(), e);
+            None
+        }
+    }
+}
+
+fn clear_last_lcu_connection_at(path: &Path) {
+    let _ = std::fs::remove_file(path);
+}
+
+/// 单次快速探活 LCU HTTP 服务（2s 超时）：只要收到任意 HTTP 响应即认为后端在线
+pub async fn ping_lcu_alive(port: u16, token: &str) -> bool {
+    let auth = build_auth_header(token);
+    let url = format!("https://127.0.0.1:{}/system/v1/builds", port);
+    shared_lcu_http_client()
+        .get(&url)
+        .header("Authorization", &auth)
+        .timeout(Duration::from_secs(2))
+        .send()
+        .await
+        .is_ok()
 }
 
 #[cfg(target_os = "windows")]
@@ -593,5 +753,72 @@ mod tests {
         let sanitized = sanitize_cmdline(cmd);
         assert!(!sanitized.contains("super_secret_token"));
         assert!(sanitized.contains("--remoting-auth-token=***"));
+    }
+
+    #[test]
+    fn test_is_game_process_name() {
+        assert!(is_game_process_name("league of legends.exe"));
+        assert!(is_game_process_name("league of legends"));
+        // 前缀相同但并非游戏主进程
+        assert!(!is_game_process_name("league of legends helper.exe"));
+        // 入参约定已转小写，大小写归一化由调用方负责
+        assert!(!is_game_process_name("League of Legends.exe"));
+    }
+
+    #[test]
+    fn test_league_client_name_helpers() {
+        assert!(is_league_client_name("leagueclient.exe"));
+        assert!(is_league_client_name("leagueclient"));
+        assert!(is_league_client_ux_name("leagueclientux.exe"));
+        assert!(is_league_client_ux_name("leagueclientux"));
+        // 后端与前端进程名互不命中
+        assert!(!is_league_client_name("leagueclientux.exe"));
+        assert!(!is_league_client_ux_name("leagueclient.exe"));
+    }
+
+    #[test]
+    fn test_last_lcu_connection_cache_roundtrip() {
+        let dir = std::env::temp_dir().join(format!(
+            "yuumi_monitor_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        // 目录尚不存在：读取应降级为 None，且由 save 负责创建
+        let path = dir.join("cache").join("last_lcu_connection.json");
+        assert!(load_last_lcu_connection_at(&path).is_none());
+
+        let info = LcuConnectionInfo {
+            pid: 1234,
+            port: 54321,
+            token: "secret_token".to_string(),
+            server: Some("HN1".to_string()),
+        };
+        save_last_lcu_connection_at(&path, &info);
+        assert_eq!(load_last_lcu_connection_at(&path), Some(info.clone()));
+        // 原子写入完成后不应残留临时文件
+        assert!(!path.with_extension("json.tmp").exists());
+
+        // server 缺失（UX 已关闭时经 lockfile 读出）也能原样往返
+        let info_no_server = LcuConnectionInfo {
+            server: None,
+            ..info
+        };
+        save_last_lcu_connection_at(&path, &info_no_server);
+        assert_eq!(load_last_lcu_connection_at(&path), Some(info_no_server));
+
+        // 缓存文件损坏时降级为 None
+        std::fs::write(&path, "{ broken json").unwrap();
+        assert!(load_last_lcu_connection_at(&path).is_none());
+
+        clear_last_lcu_connection_at(&path);
+        assert!(!path.exists());
+        assert!(load_last_lcu_connection_at(&path).is_none());
+        // 目标不存在时重复清除应静默忽略
+        clear_last_lcu_connection_at(&path);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
