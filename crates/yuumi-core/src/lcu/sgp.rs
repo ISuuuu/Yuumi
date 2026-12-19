@@ -226,6 +226,28 @@ fn jwt_expiry(token: &str) -> Option<SystemTime> {
     SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(exp))
 }
 
+/// 仅 SGP 模式（LCU 确认已不可用时）直接读取缓存中按 JWT exp 仍未过期的令牌，
+/// 绝不尝试连接已关闭的 127.0.0.1 端口（避免 Windows 回环端口 1~2s 拒连/10s 超时）
+pub fn get_cached_sgp_token(port: u16) -> Result<String, String> {
+    reusable_cached_token(port, SystemTime::now())
+        .ok_or_else(|| "SGP 缓存令牌不可用或已过期".to_string())
+}
+
+/// 由 LCU WebSocket `/entitlements/v1/token` 推送实时刷新 SGP accessToken 缓存
+pub fn update_sgp_token_cache(port: u16, token: String) {
+    if token.trim().is_empty() {
+        return;
+    }
+    let cache = SGP_TOKEN_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(SgpTokenCache {
+            port,
+            token,
+            fetched_at: Instant::now(),
+        });
+    }
+}
+
 /// 清空 SGP token 缓存（LCU 连接/断开时调用，防止使用失效 token）
 pub fn clear_sgp_token_cache() {
     if let Some(cache) = SGP_TOKEN_CACHE.get() {
@@ -339,5 +361,56 @@ mod tests {
             reusable_token(Some(&entry(54321, "opaque")), 54321, now),
             None
         );
+    }
+
+    /// get_cached_sgp_token / update_sgp_token_cache 读写进程级 SGP_TOKEN_CACHE，
+    /// 测试并行时必须串行
+    static CACHE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn cached_sgp_token_is_readable_only_when_unexpired_for_same_port() {
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clear_sgp_token_cache();
+
+        // 空缓存
+        assert_eq!(
+            get_cached_sgp_token(54321),
+            Err("SGP 缓存令牌不可用或已过期".to_string())
+        );
+        // 令牌已按 JWT exp 过期
+        update_sgp_token_cache(54321, fake_jwt(SystemTime::now() - Duration::from_secs(1)));
+        assert!(get_cached_sgp_token(54321).is_err());
+        // 令牌未过期，但 LCU 端口不同
+        let live = fake_jwt(secs_from_now(600));
+        update_sgp_token_cache(54321, live.clone());
+        assert!(get_cached_sgp_token(54322).is_err());
+        // 令牌未过期且端口一致
+        assert_eq!(get_cached_sgp_token(54321), Ok(live));
+
+        clear_sgp_token_cache();
+    }
+
+    #[test]
+    fn update_sgp_token_cache_applies_immediately_and_ignores_blank_token() {
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clear_sgp_token_cache();
+
+        let live = fake_jwt(secs_from_now(600));
+        update_sgp_token_cache(54321, live.clone());
+        assert_eq!(get_cached_sgp_token(54321), Ok(live.clone()));
+
+        // 空白令牌不覆盖已有缓存
+        update_sgp_token_cache(54321, " \n ".to_string());
+        assert_eq!(get_cached_sgp_token(54321), Ok(live));
+        // 空白令牌也不会写入空缓存
+        update_sgp_token_cache(54322, String::new());
+        assert!(get_cached_sgp_token(54322).is_err());
+
+        // 新推送的令牌覆盖旧令牌
+        let renewed = fake_jwt(secs_from_now(1200));
+        update_sgp_token_cache(54321, renewed.clone());
+        assert_eq!(get_cached_sgp_token(54321), Ok(renewed));
+
+        clear_sgp_token_cache();
     }
 }

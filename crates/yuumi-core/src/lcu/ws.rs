@@ -54,6 +54,8 @@ pub const WATCHED_URIS: &[&str] = &[
     "/lol-end-of-game/v1/eog-stats-block",
     "/lol-gameflow/v1/watch",
     "/lol-summoner/v1/current-summoner",
+    // SGP accessToken 推送：供仅 SGP 模式（LCU 已不可用）实时刷新令牌缓存
+    "/entitlements/v1/token",
 ];
 
 /// 经过投影与格式化后的 LCU WebSocket 事件数据
@@ -367,6 +369,23 @@ mod tests {
         let payload = r#"[8, "OnJsonApiEvent_random", {"uri": "/lol-unrelated/v1/something", "eventType": "Update", "data": 123}]"#;
         let event = parse_and_project_event(payload, &mut dedup);
         assert!(event.is_none());
+    }
+
+    #[test]
+    fn test_entitlements_token_event_passes_access_token_through() {
+        let mut dedup = EventDedup::default();
+        let payload = r#"[8, "OnJsonApiEvent_entitlements_token", {"uri": "/entitlements/v1/token", "eventType": "Update", "data": {"accessToken": "jwt-a", "token_type": "Bearer"}}]"#;
+
+        let event = parse_and_project_event(payload, &mut dedup);
+        assert!(event.is_some());
+        let ev = event.unwrap();
+        assert_eq!(ev.uri, "/entitlements/v1/token");
+        assert_eq!(ev.data["accessToken"], json!("jwt-a"));
+
+        // 令牌刷新后的推送内容不同，不能被去重吞掉
+        let payload_renewed = r#"[8, "OnJsonApiEvent_entitlements_token", {"uri": "/entitlements/v1/token", "eventType": "Update", "data": {"accessToken": "jwt-b", "token_type": "Bearer"}}]"#;
+        let event_renewed = parse_and_project_event(payload_renewed, &mut dedup);
+        assert!(event_renewed.is_some());
     }
 
     #[test]

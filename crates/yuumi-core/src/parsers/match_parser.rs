@@ -515,12 +515,43 @@ pub async fn fetch_match_history_sgp(
     end_index: u32,
     assets: &GameDataAssets,
 ) -> Result<Vec<MatchDisplay>, String> {
+    fetch_match_history_sgp_impl(client, puuid, beg_index, end_index, assets, false).await
+}
+
+/// 仅 SGP 模式（对局中客户端彻底退出时）拉取战绩：
+/// - 校验大区为腾讯国服，否则返回 Err（不静默返回空列表）
+/// - 仅从缓存读取未过期 JWT，不向已关闭的本地 LCU 端口发起请求
+pub async fn fetch_match_history_sgp_cached(
+    client: &LcuClient,
+    puuid: &str,
+    beg_index: u32,
+    end_index: u32,
+    assets: &GameDataAssets,
+) -> Result<Vec<MatchDisplay>, String> {
+    fetch_match_history_sgp_impl(client, puuid, beg_index, end_index, assets, true).await
+}
+
+/// `sgp_only` 为 true 表示 LCU 已确认不可用：只读取缓存令牌，遇到 401 不回本地 LCU 强制刷新
+async fn fetch_match_history_sgp_impl(
+    client: &LcuClient,
+    puuid: &str,
+    beg_index: u32,
+    end_index: u32,
+    assets: &GameDataAssets,
+    sgp_only: bool,
+) -> Result<Vec<MatchDisplay>, String> {
     let Some(server) = &client.server else {
+        if sgp_only {
+            return Err("当前大区不支持仅 SGP 查询".to_string());
+        }
         log::info!("[SGP] 无法获取服务器信息，跳过 SGP 战绩获取");
         return Ok(Vec::new());
     };
     let server_lower = server.to_lowercase();
     if !crate::lcu::sgp::is_tencent_server(&server_lower) {
+        if sgp_only {
+            return Err("当前大区不支持仅 SGP 查询".to_string());
+        }
         log::info!("[SGP] 非腾讯国服 ({})，跳过 SGP 战绩获取", server);
         return Ok(Vec::new());
     }
@@ -528,7 +559,11 @@ pub async fn fetch_match_history_sgp(
     let auth = build_auth_header(&client.token);
 
     // 1. 获取 SGP accessToken（30 分钟缓存复用）与共享客户端
-    let sgp_token = crate::lcu::sgp::get_sgp_token(client.port, &auth).await?;
+    let sgp_token = if sgp_only {
+        crate::lcu::sgp::get_cached_sgp_token(client.port)?
+    } else {
+        crate::lcu::sgp::get_sgp_token(client.port, &auth).await?
+    };
 
     // 2. 构建 SGP base URL 与客户端
     let sgp_base = crate::lcu::sgp::sgp_base_url(&server_lower);
@@ -555,8 +590,8 @@ pub async fn fetch_match_history_sgp(
         .await
         .map_err(|e| format!("SGP 战绩请求失败: {}", e))?;
 
-    // 遇到 401 时强制刷新 token 并重试一次
-    if sgp_resp.status().as_u16() == 401 {
+    // 遇到 401 时强制刷新 token 并重试一次（仅 SGP 模式下 LCU 已不可用，不重试直接返回 401）
+    if sgp_resp.status().as_u16() == 401 && !sgp_only {
         log::warn!("[SGP] SGP 战绩返回 401 未授权，尝试强制刷新 accessToken 重试");
         if let Ok(refreshed_token) =
             crate::lcu::sgp::get_sgp_token_force_refresh(client.port, &auth).await
@@ -1837,6 +1872,42 @@ mod tests {
         assert_eq!(m.cs, 215);
         assert_eq!(m.kda, "6.00");
         assert!(m.win);
+    }
+
+    /// 构造 SGP 战绩查询测试用客户端（仅构建 HTTP 客户端，不发起请求）
+    fn sgp_client(port: u16, server: Option<&str>) -> LcuClient {
+        LcuClient::new(1234, port, "mock".to_string(), server.map(str::to_string)).unwrap()
+    }
+
+    #[tokio::test]
+    async fn fetch_match_history_sgp_cached_rejects_unsupported_server() {
+        let assets = GameDataAssets::default();
+        for server in [None, Some("KR")] {
+            // 仅 SGP 模式：大区缺失或非腾讯国服时返回 Err，而非静默空列表
+            let err =
+                fetch_match_history_sgp_cached(&sgp_client(2999, server), "puuid", 0, 9, &assets)
+                    .await
+                    .expect_err("仅 SGP 模式下大区不支持时应返回 Err");
+            assert_eq!(err, "当前大区不支持仅 SGP 查询");
+            // 原入口行为保持不变：静默跳过并返回空列表
+            let skipped =
+                fetch_match_history_sgp(&sgp_client(2999, server), "puuid", 0, 9, &assets)
+                    .await
+                    .unwrap();
+            assert!(skipped.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn fetch_match_history_sgp_cached_reads_token_from_cache_only() {
+        // 端口 2999 在 SGP 令牌缓存中不存在（sgp.rs 的缓存测试只用 54321/54322）：
+        // 实现若回退去撞本地 LCU，错误信息会是 "获取 SGP token 失败: ..." 而非缓存令牌不可用
+        let client = sgp_client(2999, Some("HN1"));
+        let err =
+            fetch_match_history_sgp_cached(&client, "puuid", 0, 9, &GameDataAssets::default())
+                .await
+                .expect_err("缓存中无该端口令牌时应返回 Err");
+        assert_eq!(err, "SGP 缓存令牌不可用或已过期");
     }
 
     #[test]
