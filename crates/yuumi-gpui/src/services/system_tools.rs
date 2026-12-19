@@ -18,14 +18,25 @@ pub fn detect_lol_path() -> Option<String> {
         if name == "leagueclientux.exe" {
             if let Some(exe_path) = process.exe() {
                 let mut dir = exe_path.parent();
+                let mut fallback_dir: Option<PathBuf> = None;
                 while let Some(d) = dir {
-                    if d.join("LeagueClient.exe").exists()
-                        || d.join("Client.exe").exists()
-                        || d.join("client.exe").exists()
+                    // 国服优先返回 TCLS 目录（其下为可正常启动的 client.exe），
+                    // 避免命中根目录下的 LeagueClient.exe 导致启动失败
+                    let tcls_dir = d.join("TCLS");
+                    if tcls_dir.join("client.exe").exists() || tcls_dir.join("Client.exe").exists()
                     {
+                        return Some(tcls_dir.to_string_lossy().replace('\\', "/"));
+                    }
+                    if d.join("client.exe").exists() || d.join("Client.exe").exists() {
                         return Some(d.to_string_lossy().replace('\\', "/"));
                     }
+                    if fallback_dir.is_none() && d.join("LeagueClient.exe").exists() {
+                        fallback_dir = Some(d.to_path_buf());
+                    }
                     dir = d.parent();
+                }
+                if let Some(dir) = fallback_dir {
+                    return Some(dir.to_string_lossy().replace('\\', "/"));
                 }
                 // 兜底：返回 exe 的上两级目录
                 if let Some(parent) = exe_path.parent() {
