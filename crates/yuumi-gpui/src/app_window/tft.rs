@@ -159,10 +159,14 @@ impl MainWindow {
         cx.spawn(async move |this, cx| {
             let service_for_check = service.clone();
             let result = async move {
-                let client = service
-                    .get_client()
-                    .await
-                    .ok_or_else(|| "未连接到英雄联盟客户端".to_string())?;
+                let client = service.get_client().await.ok_or_else(|| {
+                    // 区分「客户端未启动」与「对局期间客户端已关闭」；读锁守卫仅在本闭包内存活，不跨 await
+                    if service.status.borrow().is_in_game_client_closed() {
+                        crate::i18n::t("common.clientClosedInGame").to_string()
+                    } else {
+                        "未连接到英雄联盟客户端".to_string()
+                    }
+                })?;
                 let puuid = match known_puuid {
                     Some(puuid) => puuid,
                     None => fetch_current_summoner(&client).await?.puuid,
