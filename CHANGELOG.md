@@ -5,6 +5,18 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 0.5.0 之前的版本基于 Tauri + Vue 架构，更新记录见 [GitHub Releases](https://github.com/ISuuuu/Yuumi/releases)。
 
+## [0.6.2] - 2026-12-19
+
+### 修复
+
+- 修复设置页浏览文件夹导致客户端闪退的问题，文件夹选择对话框改为异步打开，避免阻塞 UI 线程与 RefCell 重入。
+- 修复自动检测客户端路径命中根目录 `LeagueClient.exe` 导致启动失败的问题，国服优先识别并返回可正常启动的 `TCLS` 目录。
+- 修复选人阶段跨局复用上一局阵营缓存的问题，阵营判定按选人轮次隔离，新一轮选人时自动清空。
+
+### 构建与工程
+
+- Release 工作流支持按版本号标记预发布版（版本号含 `-` 即标记为 prerelease），正式版客户端不会收到预览版更新。
+
 ## [0.6.1] - 2026-12-19
 
 ### 新增
