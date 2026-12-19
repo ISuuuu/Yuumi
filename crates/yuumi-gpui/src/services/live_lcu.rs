@@ -630,6 +630,7 @@ impl LiveLcuService {
                                     c.server = next.server.clone();
                                 }
                                 spawn_save_lcu_connection(active);
+                                self.spawn_sgp_token_warm();
                             }
                         }
                     }
@@ -1315,9 +1316,10 @@ impl LiveLcuService {
         } = current_status
         {
             *self.active_owner_puuid.write().await = Some(s.puuid.clone());
-            // 「登录兜底」首次拿到召唤师：连接此时才确认可用，落盘凭据
+            // 「登录兜底」首次拿到召唤师：连接此时才确认可用，落盘凭据并温和预热 SGP 令牌
             if prev.is_none() {
                 spawn_save_lcu_connection(&info);
+                self.spawn_sgp_token_warm();
             }
             let new_status = ConnectionStatus::Connected {
                 info,

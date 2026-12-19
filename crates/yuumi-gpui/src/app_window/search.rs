@@ -341,22 +341,47 @@ impl MainWindow {
 
                             // 3. 异步拉取详情填入 details_cache（只读缓存令牌，不回本地 LCU）
                             if let Some(gid) = selected_game_id {
-                                if let Ok(detail) =
-                                    yuumi_core::parsers::match_detail::fetch_game_detail_sgp(
-                                        &client, gid, &assets, true,
-                                    )
-                                    .await
+                                match yuumi_core::parsers::match_detail::fetch_game_detail_sgp(
+                                    &client, gid, &assets, true,
+                                )
+                                .await
                                 {
-                                    let _ = entity.update(cx, |this, cx| {
-                                        if this.search_view.search_generation == current_gen {
-                                            this.search_view
-                                                .insert_game_detail(gid, detail.clone());
-                                            this.load_detail_ranks(&detail, cx);
-                                            // 详情 10 人全套图标预热
-                                            prewarm_assets(match_detail_asset_paths(&detail), cx);
-                                            cx.notify();
-                                        }
-                                    });
+                                    Ok(detail) => {
+                                        let _ = entity.update(cx, |this, cx| {
+                                            if this.search_view.search_generation == current_gen {
+                                                this.search_view
+                                                    .insert_game_detail(gid, detail.clone());
+                                                this.load_detail_ranks(&detail, cx);
+                                                // 详情 10 人全套图标预热
+                                                prewarm_assets(
+                                                    match_detail_asset_paths(&detail),
+                                                    cx,
+                                                );
+                                                this.search_view.is_loading_detail = false;
+                                                this.search_view.detail_error = None;
+                                                cx.notify();
+                                            }
+                                        });
+                                    }
+                                    Err(e) => {
+                                        log::warn!(
+                                            "[MainWindow] 仅 SGP 模式首局详情拉取失败: game_id={}, err={}",
+                                            gid,
+                                            e
+                                        );
+                                        let _ = entity.update(cx, |this, cx| {
+                                            if this.search_view.search_generation == current_gen
+                                                && this.search_view.selected_game_id == Some(gid)
+                                            {
+                                                this.search_view.is_loading_detail = false;
+                                                this.search_view.detail_error = Some(
+                                                    this.lcu_hint_or("获取对局详情失败，请重试")
+                                                        .to_string(),
+                                                );
+                                                cx.notify();
+                                            }
+                                        });
+                                    }
                                 }
                             }
                         }
