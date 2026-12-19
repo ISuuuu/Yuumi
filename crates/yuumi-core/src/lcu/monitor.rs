@@ -603,6 +603,8 @@ fn load_last_lcu_connection_at(path: &Path) -> Option<LcuConnectionInfo> {
         Ok(info) => Some(info),
         Err(e) => {
             log::warn!("[LCU] 解析 LCU 凭据缓存失败 {}: {}", path.display(), e);
+            // 损坏的缓存不可能再有效：直接删除，避免每轮探测都读到并重复告警
+            let _ = std::fs::remove_file(path);
             None
         }
     }
@@ -612,7 +614,17 @@ fn clear_last_lcu_connection_at(path: &Path) {
     let _ = std::fs::remove_file(path);
 }
 
-/// 单次快速探活 LCU HTTP 服务（2s 超时）：只要收到任意 HTTP 响应即认为后端在线
+/// LCU HTTP 响应是否表明后端在线且凭据仍有效。
+/// 鉴权被拒（401 / 403）说明该端口已被换了令牌的新后端复用，不能据此沿用旧连接或缓存凭据；
+/// 其余任意响应（含 404 / 5xx）都说明后端仍在提供服务
+fn response_keeps_lcu_alive(status: reqwest::StatusCode) -> bool {
+    !matches!(
+        status,
+        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+    )
+}
+
+/// 单次快速探活 LCU HTTP 服务（2s 超时）：收到响应且鉴权未被拒即认为后端在线
 pub async fn ping_lcu_alive(port: u16, token: &str) -> bool {
     let auth = build_auth_header(token);
     let url = format!("https://127.0.0.1:{}/system/v1/builds", port);
@@ -622,7 +634,8 @@ pub async fn ping_lcu_alive(port: u16, token: &str) -> bool {
         .timeout(Duration::from_secs(2))
         .send()
         .await
-        .is_ok()
+        .map(|resp| response_keeps_lcu_alive(resp.status()))
+        .unwrap_or(false)
 }
 
 #[cfg(target_os = "windows")]
@@ -777,6 +790,19 @@ mod tests {
     }
 
     #[test]
+    fn test_response_keeps_lcu_alive() {
+        // 后端在提供服务：成功与业务性错误都算在线
+        assert!(response_keeps_lcu_alive(reqwest::StatusCode::OK));
+        assert!(response_keeps_lcu_alive(reqwest::StatusCode::NOT_FOUND));
+        assert!(response_keeps_lcu_alive(
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR
+        ));
+        // 鉴权被拒：端口已被换了令牌的新后端复用，不能算在线
+        assert!(!response_keeps_lcu_alive(reqwest::StatusCode::UNAUTHORIZED));
+        assert!(!response_keeps_lcu_alive(reqwest::StatusCode::FORBIDDEN));
+    }
+
+    #[test]
     fn test_last_lcu_connection_cache_roundtrip() {
         let dir = std::env::temp_dir().join(format!(
             "yuumi_monitor_test_{}_{}",
@@ -809,9 +835,10 @@ mod tests {
         save_last_lcu_connection_at(&path, &info_no_server);
         assert_eq!(load_last_lcu_connection_at(&path), Some(info_no_server));
 
-        // 缓存文件损坏时降级为 None
+        // 缓存文件损坏时降级为 None，且损坏文件被清除，不会每轮重复读到
         std::fs::write(&path, "{ broken json").unwrap();
         assert!(load_last_lcu_connection_at(&path).is_none());
+        assert!(!path.exists());
 
         clear_last_lcu_connection_at(&path);
         assert!(!path.exists());
