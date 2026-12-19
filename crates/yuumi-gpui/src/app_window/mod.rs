@@ -155,6 +155,8 @@ pub struct MainWindow {
     cloud_game_id: Option<u64>,
     cloud_match_played: bool,
     connection_status: ConnectionStatus,
+    /// 前端界面进程（LeagueClientUx.exe）是否在游戏期间已关闭（仅后端 LeagueClient.exe 在线）
+    pub(super) client_ux_closed: bool,
     /// 全局配置（对齐 %APPDATA%/Yuumi/config.json，修改即回写）
     app_config: AppConfig,
     /// 后台配置保存代际（用于合并连续调色/滑块等高频保存）
@@ -481,6 +483,7 @@ impl MainWindow {
             cloud_game_id: None,
             cloud_match_played: false,
             connection_status: ConnectionStatus::Disconnected,
+            client_ux_closed: false,
             app_config,
             config_save_gen: 0,
             last_tray_hide_tft: None,

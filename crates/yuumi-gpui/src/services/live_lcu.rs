@@ -203,6 +203,8 @@ pub enum LiveLcuEvent {
     /// 10 人对局信息快照更新（退回大厅后仍保留最后一次）
     GameInfoUpdated(Arc<LiveGameInfo>),
     GameDataReady(Arc<GameDataAssets>),
+    /// 前端界面进程（LeagueClientUx.exe）是否在游戏期间已关闭（true = 仅后端 LeagueClient.exe 在线）
+    ClientUxStateChanged(bool),
 }
 
 /// 实时 LCU 管理服务句柄
@@ -249,6 +251,8 @@ pub struct LiveLcuService {
     /// 对局中客户端已关闭期间保留的 LCU 连接凭据：仅供 SGP 战绩查询复用缓存令牌与
     /// 大区信息，不对 LCU 发起请求；客户端回来或真正断开时清空
     suspended_client: Arc<RwLock<Option<yuumi_core::lcu::client::LcuClient>>>,
+    /// 当前活跃连接的前端界面进程（LeagueClientUx.exe）是否已关闭（仅后端 LeagueClient.exe 在线）
+    client_ux_closed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl LiveLcuService {
@@ -286,6 +290,25 @@ impl LiveLcuService {
             connection_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             active_owner_puuid: Arc::new(RwLock::new(None)),
             suspended_client: Arc::new(RwLock::new(None)),
+            client_ux_closed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        }
+    }
+
+    /// 前端界面进程（LeagueClientUx.exe）是否已关闭（仅后端 LeagueClient.exe 在线）
+    pub fn is_client_ux_closed(&self) -> bool {
+        self.client_ux_closed
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// 更新前端 UX 关闭标记：仅在值发生变化时广播事件，避免每轮轮询冗余重绘
+    fn set_client_ux_closed(&self, closed: bool) {
+        let prev = self
+            .client_ux_closed
+            .swap(closed, std::sync::atomic::Ordering::SeqCst);
+        if prev != closed {
+            let _ = self
+                .event_tx
+                .send(LiveLcuEvent::ClientUxStateChanged(closed));
         }
     }
 
@@ -316,6 +339,9 @@ impl LiveLcuService {
         let mut events = Vec::new();
         events.push(LiveLcuEvent::ConnectionChanged(
             self.status.borrow().clone(),
+        ));
+        events.push(LiveLcuEvent::ClientUxStateChanged(
+            self.is_client_ux_closed(),
         ));
         let phase_str = self.current_phase.read().await.clone();
         events.push(LiveLcuEvent::GamePhaseChanged(GamePhase::from(
@@ -724,6 +750,10 @@ impl LiveLcuService {
                 }
             }
 
+            // 同步前端界面进程（LeagueClientUx.exe）关闭状态：
+            // 仅在活跃连接下且 UX 进程缺席时为 true（对应勾选「在游戏期间关闭客户端」）
+            self.set_client_ux_closed(active_info.is_some() && !snapshot.league_client_ux_alive);
+
             sleep(Duration::from_secs(2)).await;
         }
     }
@@ -1023,6 +1053,7 @@ impl LiveLcuService {
         }
 
         let _ = self.lifecycle.on_phase_changed("None").await;
+        self.set_client_ux_closed(false);
         let status = ConnectionStatus::InGameClientClosed { summoner };
         let _ = self.status.send(status.clone());
         let _ = self.event_tx.send(LiveLcuEvent::ConnectionChanged(status));
@@ -1065,6 +1096,7 @@ impl LiveLcuService {
         }
 
         let _ = self.lifecycle.on_phase_changed("None").await;
+        self.set_client_ux_closed(false);
         let _ = self.status.send(ConnectionStatus::Disconnected);
         let _ = self.event_tx.send(LiveLcuEvent::ConnectionChanged(
             ConnectionStatus::Disconnected,
@@ -2560,6 +2592,41 @@ mod tests {
         // 后端不存活：不沿用且计数归零（run_loop 此时根本不发起探活）
         assert_eq!(keep_alive_decision(false, false, 0), (false, 0));
         assert_eq!(keep_alive_decision(false, false, 1), (false, 0));
+    }
+
+    #[tokio::test]
+    async fn client_ux_closed_state_emits_only_on_change_and_recovers() {
+        let asset_cache = Arc::new(AssetCache::new(None));
+        let service = LiveLcuService::new(asset_cache);
+        let mut events = service.subscribe_events();
+
+        assert!(!service.is_client_ux_closed());
+        // 相同值不重复广播
+        service.set_client_ux_closed(false);
+        assert!(events.try_recv().is_err());
+
+        // 切换为 true：广播一次，并包含在恢复快照中
+        service.set_client_ux_closed(true);
+        assert!(service.is_client_ux_closed());
+        assert!(matches!(
+            events.try_recv(),
+            Ok(LiveLcuEvent::ClientUxStateChanged(true))
+        ));
+        service.set_client_ux_closed(true);
+        assert!(events.try_recv().is_err());
+
+        let recovered = service.current_recovery_events().await;
+        assert!(recovered
+            .iter()
+            .any(|ev| matches!(ev, LiveLcuEvent::ClientUxStateChanged(true))));
+
+        // 恢复为 false：再次广播
+        service.set_client_ux_closed(false);
+        assert!(!service.is_client_ux_closed());
+        assert!(matches!(
+            events.try_recv(),
+            Ok(LiveLcuEvent::ClientUxStateChanged(false))
+        ));
     }
 
     #[test]

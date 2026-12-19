@@ -103,6 +103,7 @@ impl MainWindow {
                         services::game_settings_readonly_state(&self.app_config.general.lol_path);
                 }
                 if matches!(status, ConnectionStatus::Disconnected) {
+                    self.client_ux_closed = false;
                     // 客户端断开：立即收起悬浮窗，避免残留空窗
                     self.bench_session = None;
                     self.cloud_tasks.set_in_game(false);
@@ -124,6 +125,7 @@ impl MainWindow {
                     }
                 }
                 if status.is_in_game_client_closed() {
+                    self.client_ux_closed = false;
                     // 对局中客户端已关闭（「在游戏期间关闭客户端」）：对局看板、生涯与查询页的
                     // 已有数据原样保留，不回首页；只收起依赖实时 LCU 的工具箱卡片
                     self.tools_view.open_cards.clear();
@@ -556,6 +558,10 @@ impl MainWindow {
                 self.career_view.recent_teammates_for =
                     self.career_view.summoner.as_ref().map(|s| s.puuid.clone());
                 self.career_view.recent_teammates_loading = false;
+                cx.notify();
+            }
+            LiveLcuEvent::ClientUxStateChanged(closed) => {
+                self.client_ux_closed = closed;
                 cx.notify();
             }
         }

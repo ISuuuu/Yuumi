@@ -173,24 +173,35 @@ impl MainWindow {
         cx.notify();
     }
 
+    /// 当前是否禁止执行战利品写操作：
+    /// - 非活跃连接（未连接 / 挂起态）时禁止；
+    /// - 勾选「在游戏期间关闭客户端」导致前端 LeagueClientUx.exe 已关闭时，
+    ///   虽后端仍在线但 LCU 战利品接口会返回 HTTP 500 CLIENT_ERROR，同样提前拦截；
+    /// - 未关闭前端客户端时（含局内 UX 仍在）不拦截。
+    fn loot_write_block_reason(&self) -> Option<&'static str> {
+        if !matches!(self.connection_status, ConnectionStatus::Connected { .. }) {
+            return Some(self.lcu_unavailable_hint());
+        }
+        if self.client_ux_closed {
+            return Some(crate::i18n::t("common.clientClosedInGame"));
+        }
+        None
+    }
+
     /// 应用战利品页签的筛选 / 多选 / 下拉 / 批量动作。
     ///
     /// 对照 Vue `useLoot`：所有批量动作都先做前置校验（数量、钥匙、精粹、英雄拥有状态），
     /// 校验通过才弹确认框，确认后在后台执行并逐条刷新进度面板。
     pub(super) fn apply_loot_action(&mut self, action: LootAction, cx: &mut Context<Self>) {
-        // 战利品写动作入口均需活跃 LCU 连接：对局中客户端已关闭时点击按钮直接拦截，
-        // 不再先弹出确认框 / 数量框；只读筛选、勾选与关闭弹窗照常放行
-        if loot_action_requires_lcu(&action)
-            && !matches!(self.connection_status, ConnectionStatus::Connected { .. })
-        {
-            self.career_view.loot_modal = None;
-            self.toast(
-                ToastKind::Warning,
-                self.lcu_unavailable_hint().to_string(),
-                cx,
-            );
-            cx.notify();
-            return;
+        // 战利品写动作入口均需活跃 LCU 连接且前端 UX 在线：
+        // 拦截后不再先弹出确认框 / 数量框；只读筛选、勾选与关闭弹窗照常放行
+        if loot_action_requires_lcu(&action) {
+            if let Some(reason) = self.loot_write_block_reason() {
+                self.career_view.loot_modal = None;
+                self.toast(ToastKind::Warning, reason.to_string(), cx);
+                cx.notify();
+                return;
+            }
         }
 
         match action {
@@ -641,13 +652,10 @@ impl MainWindow {
         first_name: String,
         cx: &mut Context<Self>,
     ) {
-        // 战利品写操作只走 LCU：客户端不可用时直接说明原因，不展示注定失败的进度面板
-        if !matches!(self.connection_status, ConnectionStatus::Connected { .. }) {
-            self.toast(
-                ToastKind::Warning,
-                self.lcu_unavailable_hint().to_string(),
-                cx,
-            );
+        // 战利品写操作需要活跃 LCU 连接且前端 UX 在线：直接说明原因，不展示注定失败的进度面板
+        if let Some(reason) = self.loot_write_block_reason() {
+            self.toast(ToastKind::Warning, reason.to_string(), cx);
+            cx.notify();
             return;
         }
         self.career_view.loot_progress = Some(LootProgress {

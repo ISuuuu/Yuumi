@@ -2993,6 +2993,8 @@ impl CareerView {
                                                     .on_mouse_down(
                                                         MouseButton::Left,
                                                         move |_ev, win, app| {
+                                                            // 阻止冒泡到外层卡片的同名 on_mouse_down，避免单次点击触发两次
+                                                            app.stop_propagation();
                                                             action_cb(
                                                                 LootAction::OpenQuantity(
                                                                     quantity_modal.clone(),
