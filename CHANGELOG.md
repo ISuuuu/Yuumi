@@ -5,6 +5,23 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 0.5.0 之前的版本基于 Tauri + Vue 架构，更新记录见 [GitHub Releases](https://github.com/ISuuuu/Yuumi/releases)。
 
+## [0.6.1] - 2026-12-19
+
+### 新增
+
+- **对局中客户端关闭后的挂起支持**：客户端在游戏进行中关闭时，区分前端与后端进程并持久化缓存 LCU 凭据，按 (port, token) 保持连接与缓存恢复，保留既有对局数据与阶段状态；探活鉴权被拒时不再误判为在线，并清理损坏的凭据缓存。
+- **SGP 战绩与对局详情兜底**：LCU 不可用时，战绩查询支持凭已知 PUUID 经 SGP 查询战绩、翻页与单局 10 人详情，作为 LCU 的兜底数据源；通过 WebSocket 订阅 entitlements token 实时刷新令牌缓存，补齐 SGP 令牌预热与失败提示。
+- **问题反馈入口**：设置页关于页签新增问题反馈按钮，点击直接跳转 GitHub Issues。
+
+### 修复
+
+- 修复对局进行中操作战利品被服务端拒绝并返回 500 的问题：写操作入口提前拦截并提示对局结束后再试，未连接 / 挂起态同样提前拦截。
+- 修复海克斯推荐窗口在结算阶段被重新拉起的问题，改为仅在选人阶段自动弹出。
+- 修复挂起态下大乱斗板凳席悬浮窗未自动收起，以及云顶之弈页无法区分对局中客户端已关闭的提示。
+- 修复挂起态翻页或切换上传开关时误触发对局上传并弹出「LCU 未连接」提示的问题。
+- 修复公告弹窗背景过于透明导致文字难以辨认的问题。
+- 修复对局明细中长召唤师名导致装备数据换行的问题。
+
 ## [0.6.0] - 2026-12-12
 
 ### 新增
@@ -127,6 +144,7 @@
 - 解析层测试改为 fixture 驱动，新增真实与合成 LCU 响应快照，覆盖排位 / 匹配 / 三分钟重开 / 自定义队列 / 大乱斗 / 斗魂竞技场等场景。
 - 更新 README、CONTRIBUTING 与 AGENTS.md 为纯 Rust / GPUI 架构说明与命令清单。
 
+[0.6.1]: https://github.com/ISuuuu/Yuumi/releases/tag/v0.6.1
 [0.6.0]: https://github.com/ISuuuu/Yuumi/releases/tag/v0.6.0
 [0.5.2]: https://github.com/ISuuuu/Yuumi/releases/tag/v0.5.2
 [0.5.1]: https://github.com/ISuuuu/Yuumi/releases/tag/v0.5.1
