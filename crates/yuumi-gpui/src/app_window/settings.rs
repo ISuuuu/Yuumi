@@ -690,6 +690,17 @@ impl MainWindow {
                     .args(["/c", "start", "", "https://github.com/ISuuuu/Yuumi"])
                     .spawn();
             }
+            SettingsAction::OpenIssues => {
+                #[cfg(target_os = "windows")]
+                let _ = std::process::Command::new("cmd")
+                    .args([
+                        "/c",
+                        "start",
+                        "",
+                        "https://github.com/ISuuuu/Yuumi/issues/new",
+                    ])
+                    .spawn();
+            }
             SettingsAction::ToggleDropdown(name) => {
                 match name {
                     "log_level" => {

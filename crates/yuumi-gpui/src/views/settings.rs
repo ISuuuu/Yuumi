@@ -115,6 +115,7 @@ pub enum SettingsAction {
     ToggleChangelog,
     RefreshChangelog,
     OpenRepo,
+    OpenIssues,
 }
 
 /// 24 色全色谱调色盘（覆盖暖色、冷色、粉紫与灰阶全光谱）
@@ -2668,6 +2669,7 @@ impl SettingsView {
     {
         let act_log = on_action.clone();
         let act_repo = on_action.clone();
+        let act_issues = on_action.clone();
 
         Card::new().rounded(px(12.0)).overflow_hidden().child(
             div()
@@ -2734,6 +2736,11 @@ impl SettingsView {
                             crate::i18n::t("settings.aboutRepository"),
                             false,
                             move |_ev, win, app| act_repo(SettingsAction::OpenRepo, win, app),
+                        ))
+                        .child(action_button(
+                            crate::i18n::t("settings.aboutIssues"),
+                            false,
+                            move |_ev, win, app| act_issues(SettingsAction::OpenIssues, win, app),
                         )),
                 ),
         )
