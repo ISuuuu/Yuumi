@@ -129,6 +129,9 @@ impl MainWindow {
                     self.tools_view.open_cards.clear();
                     // 挂起会中止在途的对局信息拉取：复位加载态，避免对局信息页一直停在「正在读取」
                     self.game_info_loading = false;
+                    // 选人结束瞬间触发挂起时收不到阶段事件：收起板凳席悬浮窗，避免残留到局内
+                    self.bench_session = None;
+                    self.close_bench_overlay(cx);
                 }
                 self.connection_status = status;
                 if self.current_route == Route::Tft {
