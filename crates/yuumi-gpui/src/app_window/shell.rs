@@ -187,9 +187,7 @@ impl Render for MainWindow {
                     .when(self.current_route != Route::Home, |this| {
                         let v = view_entity.clone();
                         let scroll_y = match self.current_route {
-                            Route::SavedPlayers => {
-                                -self.saved_players_view.scroll_handle.offset().y
-                            }
+                            Route::SavedPlayers => self.saved_players_view.scroll_offset_y(),
                             Route::Career => match self.career_view.active_tab {
                                 views::career::CareerTab::Matches => {
                                     -self.career_view.matches_scroll_handle.offset().y
@@ -229,9 +227,7 @@ impl Render for MainWindow {
                                         v.update(app, |this, cx| {
                                             match this.current_route {
                                                 Route::SavedPlayers => {
-                                                    this.saved_players_view
-                                                        .scroll_handle
-                                                        .set_offset(Point::default());
+                                                    this.saved_players_view.scroll_to_top();
                                                 }
                                                 Route::Career => {
                                                     match this.career_view.active_tab {

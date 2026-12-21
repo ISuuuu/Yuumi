@@ -111,7 +111,71 @@ pub fn init_db(path: &Path) -> Result<Connection, String> {
         );
     }
 
+    // 复合排序索引放在列迁移之后创建，避免旧库缺少 is_pinned 等列时建索引失败
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_saved_players_self_order
+            ON saved_players (self_puuid, is_pinned DESC, COALESCE(last_met_at, update_at) DESC, update_at DESC);
+         CREATE INDEX IF NOT EXISTS idx_encountered_puuid_updated
+            ON encountered_games (puuid, self_puuid, update_at DESC);",
+    )
+    .map_err(|e| format!("创建索引失败: {}", e))?;
+
     Ok(conn)
+}
+
+/// 动态构建 `saved_players` 过滤条件，避免静态大 `OR` 阻断复合索引。
+fn build_player_filter_clause(
+    self_puuid: Option<&str>,
+    filter: Option<&str>,
+    search: Option<&str>,
+) -> (String, Vec<rusqlite::types::Value>) {
+    use rusqlite::types::Value;
+
+    let mut clauses = Vec::new();
+    let mut params = Vec::new();
+
+    if let Some(sp) = self_puuid.map(str::trim).filter(|s| !s.is_empty()) {
+        clauses.push("sp.self_puuid = ?".to_string());
+        params.push(Value::Text(sp.to_string()));
+    }
+
+    if let Some(f) = filter.map(str::trim).filter(|s| !s.is_empty()) {
+        match f {
+            "全部" | "all" => {}
+            "置顶" => clauses.push("sp.is_pinned = 1".to_string()),
+            "已标记" | "标记玩家" | "tagged" => {
+                clauses.push("sp.tag IS NOT NULL AND sp.tag != ''".to_string());
+            }
+            "多次相遇" | "multiple" => {
+                clauses.push(
+                    "(SELECT COUNT(*) FROM encountered_games eg WHERE eg.puuid = sp.puuid AND eg.self_puuid = sp.self_puuid) >= 2"
+                        .to_string(),
+                );
+            }
+            other => {
+                clauses.push("sp.tag = ?".to_string());
+                params.push(Value::Text(other.to_string()));
+            }
+        }
+    }
+
+    if let Some(kw) = search.map(str::trim).filter(|s| !s.is_empty()) {
+        let pattern = format!("%{}%", kw);
+        clauses.push(
+            "(sp.summoner_name LIKE ? OR COALESCE(sp.tag_line, '') LIKE ? OR COALESCE(sp.tag, '') LIKE ? OR COALESCE(sp.notes, '') LIKE ?)"
+                .to_string(),
+        );
+        for _ in 0..4 {
+            params.push(Value::Text(pattern.clone()));
+        }
+    }
+
+    let where_sql = if clauses.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", clauses.join(" AND "))
+    };
+    (where_sql, params)
 }
 
 /// 线程安全的路人集数据存储句柄
@@ -147,25 +211,11 @@ impl SavedPlayersStorage {
             .lock()
             .map_err(|e| format!("获取数据库锁失败: {}", e))?;
 
-        let search_kw = search.unwrap_or_default().trim();
-        let search_pattern = format!("%{}%", search_kw);
-
-        let sql = "SELECT COUNT(*)
-                   FROM saved_players sp
-                   WHERE (?1 IS NULL OR ?1 = '' OR sp.self_puuid = ?1)
-                     AND (?2 IS NULL OR ?2 = '' OR ?2 = '全部' OR ?2 = 'all'
-                          OR (?2 = '置顶' AND sp.is_pinned = 1)
-                          OR ((?2 = '已标记' OR ?2 = '标记玩家' OR ?2 = 'tagged') AND sp.tag IS NOT NULL AND sp.tag != '')
-                          OR ((?2 = '多次相遇' OR ?2 = 'multiple') AND (SELECT COUNT(*) FROM encountered_games eg WHERE eg.puuid = sp.puuid AND eg.self_puuid = sp.self_puuid) >= 2)
-                          OR sp.tag = ?2)
-                     AND (?3 = '' OR sp.summoner_name LIKE ?4 OR COALESCE(sp.tag_line, '') LIKE ?4 OR COALESCE(sp.tag, '') LIKE ?4 OR COALESCE(sp.notes, '') LIKE ?4)";
+        let (where_sql, params) = build_player_filter_clause(self_puuid, filter, search);
+        let sql = format!("SELECT COUNT(*) FROM saved_players sp {}", where_sql);
 
         let count: i64 = conn
-            .query_row(
-                sql,
-                params![self_puuid, filter, search_kw, search_pattern],
-                |r| r.get(0),
-            )
+            .query_row(&sql, rusqlite::params_from_iter(params), |r| r.get(0))
             .map_err(|e| format!("查询玩家总数失败: {}", e))?;
 
         Ok(count.max(0) as u32)
@@ -185,63 +235,51 @@ impl SavedPlayersStorage {
             .lock()
             .map_err(|e| format!("获取数据库锁失败: {}", e))?;
 
-        let search_kw = search.unwrap_or_default().trim();
-        let search_pattern = format!("%{}%", search_kw);
+        let (where_sql, mut params) = build_player_filter_clause(self_puuid, filter, search);
+        params.push(rusqlite::types::Value::Integer(limit as i64));
+        params.push(rusqlite::types::Value::Integer(offset as i64));
 
-        let sql = "SELECT sp.puuid, sp.summoner_name, COALESCE(sp.tag_line, ''), sp.tag,
-                          sp.champion_id, sp.profile_icon_id,
-                          (SELECT COUNT(*) FROM encountered_games eg WHERE eg.puuid = sp.puuid AND eg.self_puuid = sp.self_puuid) AS enc_cnt,
-                          COALESCE(sp.last_met_at, sp.update_at) AS last_met,
-                          sp.is_pinned, COALESCE(sp.notes, ''),
-                          (SELECT queue_type FROM encountered_games eg WHERE eg.puuid = sp.puuid AND eg.self_puuid = sp.self_puuid ORDER BY eg.update_at DESC LIMIT 1) AS last_queue,
-                          sp.self_puuid
-                   FROM saved_players sp
-                   WHERE (?1 IS NULL OR ?1 = '' OR sp.self_puuid = ?1)
-                     AND (?2 IS NULL OR ?2 = '' OR ?2 = '全部' OR ?2 = 'all'
-                          OR (?2 = '置顶' AND sp.is_pinned = 1)
-                          OR ((?2 = '已标记' OR ?2 = '标记玩家' OR ?2 = 'tagged') AND sp.tag IS NOT NULL AND sp.tag != '')
-                          OR ((?2 = '多次相遇' OR ?2 = 'multiple') AND (SELECT COUNT(*) FROM encountered_games eg WHERE eg.puuid = sp.puuid AND eg.self_puuid = sp.self_puuid) >= 2)
-                          OR sp.tag = ?2)
-                     AND (?3 = '' OR sp.summoner_name LIKE ?4 OR COALESCE(sp.tag_line, '') LIKE ?4 OR COALESCE(sp.tag, '') LIKE ?4 OR COALESCE(sp.notes, '') LIKE ?4)
-                   ORDER BY sp.is_pinned DESC, last_met DESC, sp.update_at DESC
-                   LIMIT ?5 OFFSET ?6";
+        let sql = format!(
+            "SELECT sp.puuid, sp.summoner_name, COALESCE(sp.tag_line, ''), sp.tag,
+                    sp.champion_id, sp.profile_icon_id,
+                    (SELECT COUNT(*) FROM encountered_games eg WHERE eg.puuid = sp.puuid AND eg.self_puuid = sp.self_puuid) AS enc_cnt,
+                    COALESCE(sp.last_met_at, sp.update_at) AS last_met,
+                    sp.is_pinned, COALESCE(sp.notes, ''),
+                    (SELECT queue_type FROM encountered_games eg WHERE eg.puuid = sp.puuid AND eg.self_puuid = sp.self_puuid ORDER BY eg.update_at DESC LIMIT 1) AS last_queue,
+                    sp.self_puuid
+             FROM saved_players sp
+             {}
+             ORDER BY sp.is_pinned DESC, COALESCE(sp.last_met_at, sp.update_at) DESC, sp.update_at DESC
+             LIMIT ? OFFSET ?",
+            where_sql
+        );
 
         let mut stmt = conn
-            .prepare(sql)
+            .prepare(&sql)
             .map_err(|e| format!("准备查询语句失败: {}", e))?;
 
         let rows = stmt
-            .query_map(
-                params![
-                    self_puuid,
-                    filter,
-                    search_kw,
-                    search_pattern,
-                    limit as i64,
-                    offset as i64
-                ],
-                |r| {
-                    let enc_count_i64: i64 = r.get(6)?;
-                    let is_pinned_int: i32 = r.get(8)?;
-                    let last_queue: Option<String> = r.get(10)?;
+            .query_map(rusqlite::params_from_iter(params), |r| {
+                let enc_count_i64: i64 = r.get(6)?;
+                let is_pinned_int: i32 = r.get(8)?;
+                let last_queue: Option<String> = r.get(10)?;
 
-                    Ok(SavedPlayer {
-                        puuid: r.get(0)?,
-                        self_puuid: r.get(11)?,
-                        summoner_name: r.get(1)?,
-                        tag_line: r.get(2)?,
-                        tag: r.get(3)?,
-                        champion_id: r.get(4)?,
-                        profile_icon_id: r.get(5)?,
-                        encountered_count: enc_count_i64.max(1) as u32,
-                        last_met_timestamp: r.get(7)?,
-                        last_queue_type: last_queue,
-                        is_pinned: is_pinned_int != 0,
-                        notes: r.get(9)?,
-                        encounter_history: Vec::new(),
-                    })
-                },
-            )
+                Ok(SavedPlayer {
+                    puuid: r.get(0)?,
+                    self_puuid: r.get(11)?,
+                    summoner_name: r.get(1)?,
+                    tag_line: r.get(2)?,
+                    tag: r.get(3)?,
+                    champion_id: r.get(4)?,
+                    profile_icon_id: r.get(5)?,
+                    encountered_count: enc_count_i64.max(1) as u32,
+                    last_met_timestamp: r.get(7)?,
+                    last_queue_type: last_queue,
+                    is_pinned: is_pinned_int != 0,
+                    notes: r.get(9)?,
+                    encounter_history: Vec::new(),
+                })
+            })
             .map_err(|e| format!("执行查询失败: {}", e))?;
 
         let mut players = Vec::new();
@@ -905,5 +943,188 @@ mod tests {
         )];
         let updated = storage.batch_update_identities(&updates).expect("更新身份");
         assert_eq!(updated, 1);
+    }
+
+    #[test]
+    fn test_query_players_uses_composite_index_without_temp_btree() {
+        let temp = TempDb::new("index_plan");
+        let storage = SavedPlayersStorage::open(&temp.0).expect("初始化测试数据库失败");
+        let conn = storage.conn.lock().expect("锁定测试数据库失败");
+
+        let (where_sql, mut params) = build_player_filter_clause(Some("self-1"), None, None);
+        params.push(rusqlite::types::Value::Integer(30));
+        params.push(rusqlite::types::Value::Integer(0));
+        let sql = format!(
+            "EXPLAIN QUERY PLAN
+             SELECT sp.puuid, sp.summoner_name, COALESCE(sp.tag_line, ''), sp.tag,
+                    sp.champion_id, sp.profile_icon_id,
+                    (SELECT COUNT(*) FROM encountered_games eg WHERE eg.puuid = sp.puuid AND eg.self_puuid = sp.self_puuid) AS enc_cnt,
+                    COALESCE(sp.last_met_at, sp.update_at) AS last_met,
+                    sp.is_pinned, COALESCE(sp.notes, ''),
+                    (SELECT queue_type FROM encountered_games eg WHERE eg.puuid = sp.puuid AND eg.self_puuid = sp.self_puuid ORDER BY eg.update_at DESC LIMIT 1) AS last_queue,
+                    sp.self_puuid
+             FROM saved_players sp
+             {}
+             ORDER BY sp.is_pinned DESC, COALESCE(sp.last_met_at, sp.update_at) DESC, sp.update_at DESC
+             LIMIT ? OFFSET ?",
+            where_sql
+        );
+        let mut stmt = conn.prepare(&sql).expect("准备 EXPLAIN 查询失败");
+        let details: Vec<String> = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| {
+                r.get::<_, String>(3)
+            })
+            .expect("执行 EXPLAIN 查询失败")
+            .map(|r| r.expect("读取 EXPLAIN 行失败"))
+            .collect();
+
+        let joined = details.join(" | ");
+        assert!(
+            joined.contains("idx_saved_players_self_order"),
+            "期望命中复合排序索引 idx_saved_players_self_order，实际执行计划: {}",
+            joined
+        );
+        assert!(
+            !joined.contains("USE TEMP B-TREE FOR ORDER BY"),
+            "不应出现临时 B-Tree 排序，实际执行计划: {}",
+            joined
+        );
+        assert!(
+            joined.contains("idx_encountered_puuid_updated"),
+            "期望子查询命中 idx_encountered_puuid_updated，实际执行计划: {}",
+            joined
+        );
+    }
+
+    #[test]
+    fn test_pagination_filters_and_search_with_many_players() {
+        let temp = TempDb::new("many_players");
+        let storage = SavedPlayersStorage::open(&temp.0).expect("初始化测试数据库失败");
+        let self_puuid = "self-many";
+        let other_self = "self-other";
+
+        {
+            let mut conn = storage.conn.lock().expect("锁定测试数据库失败");
+            let tx = conn.transaction().expect("开启事务失败");
+            for i in 0..120i64 {
+                let puuid = format!("p-{:03}", i);
+                let name = format!("玩家{:03}", i);
+                let tag_line = if i % 10 == 0 { "SPECIAL" } else { "CN1" };
+                let tag = if i % 4 == 0 {
+                    Some("大腿")
+                } else if i % 5 == 0 {
+                    Some("绝活")
+                } else {
+                    None
+                };
+                let is_pinned = if i == 3 || i == 7 { 1 } else { 0 };
+                let notes = if i == 42 { "注意防 gank" } else { "" };
+                let ts = 1_700_000_000_000 + i * 1_000;
+                tx.execute(
+                    "INSERT INTO saved_players (puuid, self_puuid, region, rso_platform_id, tag, summoner_name, profile_icon_id, tag_line, champion_id, update_at, last_met_at, is_pinned, notes)
+                     VALUES (?1, ?2, '', '', ?3, ?4, 1, ?5, 1, ?6, ?6, ?7, ?8)",
+                    params![puuid, self_puuid, tag, name, tag_line, ts, is_pinned, notes],
+                )
+                .expect("插入测试玩家失败");
+                tx.execute(
+                    "INSERT INTO encountered_games (game_id, puuid, self_puuid, region, rso_platform_id, queue_type, update_at, champion_id)
+                     VALUES (?1, ?2, ?3, '', '', '420', ?4, 1)",
+                    params![1000 + i, puuid, self_puuid, ts],
+                )
+                .expect("插入相遇对局失败");
+                if i % 6 == 0 {
+                    tx.execute(
+                        "INSERT INTO encountered_games (game_id, puuid, self_puuid, region, rso_platform_id, queue_type, update_at, champion_id)
+                         VALUES (?1, ?2, ?3, '', '', '450', ?4, 2)",
+                        params![2000 + i, puuid, self_puuid, ts + 500],
+                    )
+                    .expect("插入二次相遇对局失败");
+                }
+            }
+            // 其他账号干扰数据
+            tx.execute(
+                "INSERT INTO saved_players (puuid, self_puuid, region, rso_platform_id, tag, summoner_name, profile_icon_id, tag_line, champion_id, update_at, last_met_at, is_pinned, notes)
+                 VALUES ('p-other', ?1, '', '', '大腿', '其他账号玩家', 1, 'CN1', 1, 9999999999999, 9999999999999, 1, '')",
+                params![other_self],
+            )
+            .expect("插入干扰玩家失败");
+            tx.commit().expect("提交事务失败");
+        }
+
+        // 全部总数与分页
+        assert_eq!(
+            storage
+                .count_players(Some(self_puuid), None, None)
+                .expect("count"),
+            120
+        );
+        let page1 = storage
+            .query_players(Some(self_puuid), None, None, 30, 0)
+            .expect("page1");
+        let page2 = storage
+            .query_players(Some(self_puuid), None, None, 30, 30)
+            .expect("page2");
+        assert_eq!(page1.len(), 30);
+        assert_eq!(page2.len(), 30);
+        // 置顶项优先且按时间倒序
+        assert_eq!(page1[0].puuid, "p-007");
+        assert_eq!(page1[1].puuid, "p-003");
+        assert_eq!(page1[2].puuid, "p-119");
+        assert_eq!(page2[0].puuid, "p-091");
+
+        // 筛选：置顶
+        assert_eq!(
+            storage
+                .count_players(Some(self_puuid), Some("置顶"), None)
+                .expect("pin count"),
+            2
+        );
+        // 筛选：标记玩家（4 或 5 的倍数：30 + 24 - 6 = 48）
+        assert_eq!(
+            storage
+                .count_players(Some(self_puuid), Some("标记玩家"), None)
+                .expect("tagged count"),
+            48
+        );
+        // 筛选：自定义标签
+        assert_eq!(
+            storage
+                .count_players(Some(self_puuid), Some("绝活"), None)
+                .expect("custom tag count"),
+            18
+        );
+        // 筛选：多次相遇（6 的倍数共 20 人）
+        assert_eq!(
+            storage
+                .count_players(Some(self_puuid), Some("多次相遇"), None)
+                .expect("multiple count"),
+            20
+        );
+
+        // 搜索：昵称 / tag_line / tag / notes
+        assert_eq!(
+            storage
+                .query_players(Some(self_puuid), None, Some("玩家099"), 30, 0)
+                .expect("search name")
+                .len(),
+            1
+        );
+        assert_eq!(
+            storage
+                .count_players(Some(self_puuid), None, Some("SPECIAL"))
+                .expect("search tag_line"),
+            12
+        );
+        assert_eq!(
+            storage
+                .count_players(Some(self_puuid), None, Some("大腿"))
+                .expect("search tag"),
+            30
+        );
+        let by_note = storage
+            .query_players(Some(self_puuid), None, Some("防 gank"), 30, 0)
+            .expect("search notes");
+        assert_eq!(by_note.len(), 1);
+        assert_eq!(by_note[0].puuid, "p-042");
     }
 }

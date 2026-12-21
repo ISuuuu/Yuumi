@@ -147,8 +147,8 @@ pub struct SavedPlayersView {
     pub is_loading_more: bool,
     /// 异步请求序列计数器（用于丢弃快速切换/输入时的过期响应）
     pub request_seq: u64,
-    /// 独立列表滚动控制与位置跟踪句柄
-    pub scroll_handle: ScrollHandle,
+    /// 独立虚拟列表状态与滚动位置跟踪句柄
+    pub list_state: ListState,
     /// 顶部搜索框焦点句柄
     pub search_focus_handle: FocusHandle,
     /// 内联编辑标签输入框焦点句柄
@@ -181,11 +181,83 @@ impl SavedPlayersView {
             confirm_delete_puuid: None,
             is_loading_more: false,
             request_seq: 0,
-            scroll_handle: ScrollHandle::new(),
+            list_state: ListState::new(0, ListAlignment::Top, px(400.0)),
             search_focus_handle: cx.focus_handle(),
             edit_tag_focus_handle: cx.focus_handle(),
             edit_notes_focus_handle: cx.focus_handle(),
         }
+    }
+
+    /// 虚拟列表项总数：非空时为 `players.len() + 1`（末尾一项为加载更多/已加载全部状态条）。
+    pub fn list_item_count(&self) -> usize {
+        if self.players.is_empty() {
+            0
+        } else {
+            self.players.len() + 1
+        }
+    }
+
+    /// 全量替换列表数据并重置虚拟列表状态（首屏、切换筛选、搜索、清空后调用）。
+    pub fn replace_players(&mut self, players: Vec<SavedPlayer>, total_count: u32) {
+        self.current_page = 1;
+        self.total_count = total_count;
+        self.players = players;
+        self.is_loading_more = false;
+        self.list_state.reset(self.list_item_count());
+    }
+
+    /// 追加下一页数据到列表尾部，使用局部 `splice` 保留已测高度和滚动位置。
+    pub fn append_players(&mut self, more: Vec<SavedPlayer>, next_page: usize) {
+        if more.is_empty() {
+            self.total_count = self.players.len() as u32;
+            self.is_loading_more = false;
+            return;
+        }
+        let old_len = self.players.len();
+        let added = more.len();
+        self.players.extend(more);
+        self.current_page = next_page;
+        self.is_loading_more = false;
+        if old_len == 0 {
+            self.list_state.reset(self.list_item_count());
+        } else {
+            self.list_state.splice(old_len..(old_len + 1), added + 1);
+        }
+    }
+
+    /// 清空列表及相关展开/编辑状态并重置虚拟列表。
+    pub fn clear_players(&mut self) {
+        self.players.clear();
+        self.total_count = 0;
+        self.current_page = 1;
+        self.expanded_puuid = None;
+        self.expanded_games.clear();
+        self.expanded_games_total = 0;
+        self.expanded_games_page = 1;
+        self.editing_puuid = None;
+        self.is_loading_more = false;
+        self.list_state.reset(0);
+    }
+
+    /// 当前虚拟列表垂直滚动偏移量（正值表示已向下滚动的像素数）。
+    pub fn scroll_offset_y(&self) -> Pixels {
+        -self.list_state.scroll_px_offset_for_scrollbar().y
+    }
+
+    /// 滚动虚拟列表回到顶部。
+    pub fn scroll_to_top(&self) {
+        self.list_state.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.0),
+        });
+    }
+
+    fn find_player_index(&self, puuid: &str) -> Option<usize> {
+        self.players.iter().position(|p| p.puuid == puuid)
+    }
+
+    fn invalidate_player_item(&self, idx: usize) {
+        self.list_state.splice(idx..idx + 1, 1);
     }
 
     /// 获取并递增请求序列号
@@ -198,6 +270,7 @@ impl SavedPlayersView {
     pub fn with_players(mut self, players: Vec<SavedPlayer>) -> Self {
         self.total_count = players.len() as u32;
         self.players = players;
+        self.list_state.reset(self.list_item_count());
         self
     }
 
@@ -222,6 +295,7 @@ impl SavedPlayersView {
                 s.query_players(self_puuid, filter, search, SAVED_PLAYERS_PAGE_SIZE, 0)
             {
                 self.players = list;
+                self.list_state.reset(self.list_item_count());
             }
         }
     }
@@ -251,8 +325,8 @@ impl SavedPlayersView {
             if let Ok(more) =
                 s.query_players(self_p, filter, search, SAVED_PLAYERS_PAGE_SIZE, offset)
             {
-                self.players.extend(more);
-                self.current_page = next_page;
+                self.append_players(more, next_page);
+                return;
             }
         }
 
@@ -292,12 +366,21 @@ impl SavedPlayersView {
 
     /// 切换展开某个玩家的历史
     pub fn toggle_expand(&mut self, puuid: &str) {
+        let prev_idx = self
+            .expanded_puuid
+            .as_deref()
+            .and_then(|p| self.find_player_index(p));
+
         if self.expanded_puuid.as_deref() == Some(puuid) {
             self.expanded_puuid = None;
             self.expanded_games.clear();
             self.expanded_games_total = 0;
             self.expanded_games_page = 1;
+            if let Some(idx) = prev_idx {
+                self.invalidate_player_item(idx);
+            }
         } else {
+            let new_idx = self.find_player_index(puuid);
             self.expanded_puuid = Some(puuid.to_string());
             self.expanded_games_page = 1;
             let target_self_puuid = self
@@ -320,6 +403,15 @@ impl SavedPlayersView {
                         0,
                     )
                     .unwrap_or_default();
+            }
+
+            if let Some(idx) = prev_idx {
+                self.invalidate_player_item(idx);
+            }
+            if let Some(idx) = new_idx {
+                if Some(idx) != prev_idx {
+                    self.invalidate_player_item(idx);
+                }
             }
         }
     }
@@ -347,6 +439,9 @@ impl SavedPlayersView {
                     Ok(more) => {
                         self.expanded_games.extend(more);
                         self.expanded_games_page = next_page;
+                        if let Some(idx) = self.find_player_index(puuid) {
+                            self.invalidate_player_item(idx);
+                        }
                     }
                     Err(e) => {
                         return Err(format!("加载更多对局失败: {}", e));
@@ -381,6 +476,10 @@ impl SavedPlayersView {
                             .cmp(&a.is_pinned)
                             .then_with(|| b.last_met_timestamp.cmp(&a.last_met_timestamp))
                     });
+                    if !self.players.is_empty() {
+                        self.list_state
+                            .splice(0..self.players.len(), self.players.len());
+                    }
                 }
                 Err(e) => {
                     return Err(format!("更新置顶失败: {}", e));
@@ -403,7 +502,13 @@ impl SavedPlayersView {
         if let Some(ref s) = self.storage {
             s.delete_player(puuid, &target_self_puuid)?;
         }
+        let removed_idx = self.find_player_index(puuid);
         self.players.retain(|p| p.puuid != puuid);
+        if self.players.is_empty() {
+            self.list_state.reset(0);
+        } else if let Some(idx) = removed_idx {
+            self.list_state.splice(idx..idx + 1, 0);
+        }
         if self.total_count > 0 {
             self.total_count -= 1;
         }
@@ -419,10 +524,22 @@ impl SavedPlayersView {
 
     /// 开始编辑
     pub fn start_edit(&mut self, puuid: &str) {
-        if let Some(player) = self.players.iter().find(|p| p.puuid == puuid) {
+        let prev_idx = self
+            .editing_puuid
+            .as_deref()
+            .and_then(|p| self.find_player_index(p));
+        if let Some(idx) = self.find_player_index(puuid) {
+            let player = &self.players[idx];
             self.editing_puuid = Some(puuid.to_string());
             self.editing_tag_buffer = player.tag.clone().unwrap_or_default();
             self.editing_notes_buffer = player.notes.clone();
+            if let Some(old_idx) = prev_idx {
+                if old_idx != idx {
+                    self.invalidate_player_item(old_idx);
+                }
+            }
+            self.list_state
+                .splice_focusable(idx..idx + 1, [Some(self.edit_tag_focus_handle.clone())]);
         }
     }
 
@@ -458,9 +575,10 @@ impl SavedPlayersView {
         if let Some(ref s) = self.storage {
             match s.update_tag_and_notes(puuid, &target_self_puuid, tag_opt.as_deref(), &notes) {
                 Ok(_) => {
-                    if let Some(player) = self.players.iter_mut().find(|p| p.puuid == puuid) {
-                        player.tag = tag_opt;
-                        player.notes = notes;
+                    if let Some(idx) = self.find_player_index(puuid) {
+                        self.players[idx].tag = tag_opt;
+                        self.players[idx].notes = notes;
+                        self.invalidate_player_item(idx);
                     }
                     self.editing_puuid = None;
                     Ok(())
@@ -474,8 +592,14 @@ impl SavedPlayersView {
 
     /// 取消编辑
     pub fn cancel_edit(&mut self) {
-        self.editing_puuid = None;
+        let prev_idx = self
+            .editing_puuid
+            .take()
+            .and_then(|p| self.find_player_index(&p));
         self.editing_tag_buffer.clear();
+        if let Some(idx) = prev_idx {
+            self.invalidate_player_item(idx);
+        }
     }
 
     /// 弹出删除确认
@@ -559,12 +683,16 @@ impl SavedPlayersView {
     // ── 渲染入口 ──
 
     /// 统一完整交互式面板渲染
-    pub fn render_panel<F>(&self, window: &mut Window, on_action: F) -> impl IntoElement
+    pub fn render_panel<F, R>(
+        &self,
+        window: &mut Window,
+        on_action: F,
+        render_item: R,
+    ) -> impl IntoElement
     where
         F: Fn(SavedPlayersAction, &mut Window, &mut App) + 'static + Clone,
+        R: FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static,
     {
-        let displayed = self.displayed_players();
-
         div()
             .relative()
             .flex()
@@ -594,11 +722,7 @@ impl SavedPlayersView {
                             .w_full()
                             .min_h(px(0.0))
                             .overflow_hidden()
-                            .child(self.render_players_content(
-                                displayed,
-                                window,
-                                on_action.clone(),
-                            )),
+                            .child(self.render_players_content(render_item, on_action.clone())),
                     ),
             )
             // 删除确认模态框
@@ -607,9 +731,62 @@ impl SavedPlayersView {
             })
     }
 
-    /// 无外部回调的默认渲染
-    pub fn render(&self, window: &mut Window) -> impl IntoElement {
-        self.render_panel(window, |_act, _win, _app| {})
+    /// 渲染虚拟列表中的单个元素（玩家卡片或底部加载更多/已加载全部提示）。
+    pub fn render_list_item<F>(&self, ix: usize, window: &mut Window, on_action: F) -> AnyElement
+    where
+        F: Fn(SavedPlayersAction, &mut Window, &mut App) + 'static + Clone,
+    {
+        if let Some(player) = self.players.get(ix) {
+            return div()
+                .w_full()
+                .pb_3()
+                .child(self.render_player_card(player, window, on_action))
+                .into_any_element();
+        }
+        if ix == self.players.len() && !self.players.is_empty() {
+            let has_more = self.players.len() < self.total_count as usize;
+            if has_more {
+                let is_loading = self.is_loading_more;
+                return div()
+                    .id("saved-players-load-more")
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .py_3()
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, move |_ev, win, app| {
+                        on_action(SavedPlayersAction::LoadMore, win, app);
+                    })
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(Theme::TEXT_MUTED())
+                            .child(if is_loading {
+                                "正在加载更多..."
+                            } else {
+                                "点击或滚动加载更多"
+                            }),
+                    )
+                    .into_any_element();
+            }
+            if self.total_count > 0 {
+                return div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .py_3()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(Theme::TEXT_MUTED())
+                            .child("已加载全部玩家"),
+                    )
+                    .into_any_element();
+            }
+        }
+        div().into_any_element()
     }
 
     /// P01 顶栏结构：标题 + 人数微标 + 说明 + 导入标记/导出标记按钮
@@ -810,18 +987,14 @@ impl SavedPlayersView {
             )
     }
 
-    /// P05 空态渲染 / 列表渲染
-    fn render_players_content<'a, F>(
-        &'a self,
-        displayed: Vec<&'a SavedPlayer>,
-        window: &mut Window,
-        on_action: F,
-    ) -> AnyElement
+    /// P05 空态渲染 / 虚拟列表渲染
+    fn render_players_content<F, R>(&self, render_item: R, on_action: F) -> AnyElement
     where
         F: Fn(SavedPlayersAction, &mut Window, &mut App) + 'static + Clone,
+        R: FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static,
     {
         // 搜索无结果空态
-        if displayed.is_empty() && !self.search_query.trim().is_empty() {
+        if self.players.is_empty() && !self.search_query.trim().is_empty() {
             let on_clear = on_action.clone();
             let kw = self.search_query.trim().to_string();
             return div()
@@ -869,7 +1042,7 @@ impl SavedPlayersView {
         }
 
         // 初始空态（无任何记录）
-        if displayed.is_empty() {
+        if self.players.is_empty() {
             return div()
                 .flex_1()
                 .flex()
@@ -899,68 +1072,8 @@ impl SavedPlayersView {
                 .into_any_element();
         }
 
-        let has_more = self.players.len() < self.total_count as usize;
-        let is_loading = self.is_loading_more;
-        let on_more_click = on_action.clone();
-        let on_more_wheel = on_action.clone();
-        let scroll_handle = self.scroll_handle.clone();
-
-        div()
-            .id("saved-players-scroll")
-            .flex()
-            .flex_col()
+        list(self.list_state.clone(), render_item)
             .size_full()
-            .gap_3()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll_handle)
-            .on_scroll_wheel(move |ev, win, app| {
-                // 滚轮向下滚动且靠近底部时，自动加载下一页
-                if has_more && ev.delta.pixel_delta(px(20.0)).y < px(0.0) {
-                    let offset_y = -scroll_handle.offset().y;
-                    let max_h = scroll_handle.max_offset().height;
-                    if offset_y + px(300.0) >= max_h {
-                        on_more_wheel(SavedPlayersAction::LoadMore, win, app);
-                    }
-                }
-            })
-            .children(
-                displayed
-                    .into_iter()
-                    .map(|p| self.render_player_card(p, window, on_action.clone())),
-            )
-            // 列表底部加载更多 / 已加载全部
-            .when(has_more, |this| {
-                let on_more = on_more_click.clone();
-                this.child(
-                    div()
-                        .id("saved-players-load-more")
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .py_3()
-                        .cursor_pointer()
-                        .on_mouse_down(MouseButton::Left, move |_ev, win, app| {
-                            on_more(SavedPlayersAction::LoadMore, win, app);
-                        })
-                        .child(div().text_xs().text_color(Theme::TEXT_MUTED()).child(
-                            if is_loading {
-                                "正在加载更多..."
-                            } else {
-                                "点击或滚动加载更多"
-                            },
-                        )),
-                )
-            })
-            .when(!has_more && self.total_count > 0, |this| {
-                this.child(
-                    div().flex().items_center().justify_center().py_3().child(
-                        div()
-                            .text_xs()
-                            .text_color(Theme::TEXT_MUTED())
-                            .child("已加载全部玩家"),
-                    ),
-                )
-            })
             .into_any_element()
     }
 
@@ -1605,5 +1718,146 @@ impl SavedPlayersView {
                             ),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::SavedPlayersView;
+    use gpui::{
+        point, px, size, AppContext, Context, IntoElement, ListOffset, Render, TestAppContext,
+        Window,
+    };
+    use yuumi_core::parsers::saved_player::{EncounteredGameRecord, SavedPlayer};
+
+    struct SavedPlayersShell(SavedPlayersView);
+
+    impl Render for SavedPlayersShell {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let entity = cx.entity().clone();
+            self.0.render_panel(
+                window,
+                |_act, _win, _app| {},
+                move |ix, win, app| {
+                    entity
+                        .read(app)
+                        .0
+                        .render_list_item(ix, win, |_act, _win, _app| {})
+                },
+            )
+        }
+    }
+
+    fn make_players(start: usize, count: usize) -> Vec<SavedPlayer> {
+        (start..start + count)
+            .map(|i| {
+                let mut p = SavedPlayer::new(
+                    format!("puuid-{}", i),
+                    format!("召唤师{}", i),
+                    format!("CN{}", i % 10),
+                );
+                p.champion_id = (i % 100) as i32;
+                p.encountered_count = (i % 5 + 1) as u32;
+                p.last_queue_type = Some("420".to_string());
+                if i % 3 == 0 {
+                    p.tag = Some("大腿".to_string());
+                }
+                p
+            })
+            .collect()
+    }
+
+    // 精确导入：避免外层 glob 引入 gpui::test 遮蔽标准 #[test]
+    #[gpui::test]
+    fn renders_empty_search_and_virtual_list_states(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+
+        // 1. 初始空态
+        let shell = cx.update(|_, cx| cx.new(|cx| SavedPlayersShell(SavedPlayersView::new(cx))));
+        cx.draw(
+            point(px(0.0), px(0.0)),
+            size(px(1000.0), px(700.0)),
+            |_, _| shell.clone(),
+        );
+
+        // 2. 搜索无结果空态
+        shell.update(cx, |s, _| {
+            s.0.search_query = "不存在的玩家".to_string();
+        });
+        cx.draw(
+            point(px(0.0), px(0.0)),
+            size(px(1000.0), px(700.0)),
+            |_, _| shell.clone(),
+        );
+
+        // 3. 300 条虚拟列表 + 滚动后追加下一页保持位置
+        shell.update(cx, |s, _| {
+            s.0.search_query.clear();
+            s.0.replace_players(make_players(0, 300), 330);
+            assert_eq!(s.0.list_state.item_count(), 301);
+        });
+        cx.draw(
+            point(px(0.0), px(0.0)),
+            size(px(1000.0), px(700.0)),
+            |_, _| shell.clone(),
+        );
+
+        shell.update(cx, |s, _| {
+            s.0.list_state.scroll_to(ListOffset {
+                item_ix: 120,
+                offset_in_item: px(12.0),
+            });
+        });
+        cx.draw(
+            point(px(0.0), px(0.0)),
+            size(px(1000.0), px(700.0)),
+            |_, _| shell.clone(),
+        );
+
+        shell.update(cx, |s, _| {
+            s.0.append_players(make_players(300, 30), 12);
+            assert_eq!(s.0.list_state.item_count(), 331);
+            assert!(
+                s.0.list_state.logical_scroll_top().item_ix >= 100,
+                "追加分页后不应回跳到顶部，实际 item_ix={}",
+                s.0.list_state.logical_scroll_top().item_ix
+            );
+        });
+        cx.draw(
+            point(px(0.0), px(0.0)),
+            size(px(1000.0), px(700.0)),
+            |_, _| shell.clone(),
+        );
+
+        // 4. 展开相遇历史态
+        shell.update(cx, |s, _| {
+            let target = s.0.players[120].puuid.clone();
+            s.0.expanded_puuid = Some(target);
+            s.0.expanded_games = vec![EncounteredGameRecord {
+                game_id: 1,
+                queue_type: "420".to_string(),
+                champion_id: 157,
+                timestamp: 1_700_000_000_000,
+                result: None,
+            }];
+            s.0.expanded_games_total = 2;
+            s.0.list_state.splice(120..121, 1);
+        });
+        cx.draw(
+            point(px(0.0), px(0.0)),
+            size(px(1000.0), px(700.0)),
+            |_, _| shell.clone(),
+        );
+
+        // 5. 行内编辑态
+        shell.update(cx, |s, _| {
+            let target = s.0.players[121].puuid.clone();
+            s.0.start_edit(&target);
+        });
+        cx.draw(
+            point(px(0.0), px(0.0)),
+            size(px(1000.0), px(700.0)),
+            |_, _| shell.clone(),
+        );
     }
 }

@@ -42,6 +42,19 @@ impl DecodedImageCache {
         }
     }
 
+    fn prune_stale_lru_head(&mut self) {
+        while let Some((front_key, front_seq)) = self.lru_queue.front() {
+            let is_live = self
+                .entries
+                .get(front_key)
+                .is_some_and(|cur| cur.seq == *front_seq);
+            if is_live {
+                break;
+            }
+            self.lru_queue.pop_front();
+        }
+    }
+
     fn get(&mut self, key: &str) -> Option<Arc<RenderImage>> {
         let entry = self.entries.get_mut(key)?;
         let seq = self.next_seq;
@@ -49,6 +62,7 @@ impl DecodedImageCache {
         entry.seq = seq;
         let image = entry.image.clone();
         self.lru_queue.push_back((key.to_string(), seq));
+        self.prune_stale_lru_head();
         Some(image)
     }
 
@@ -515,5 +529,29 @@ mod tests {
         assert!(cache.get("a").is_some());
         assert!(cache.get("c").is_some());
         assert!(cache.get("b").is_none());
+    }
+
+    #[test]
+    fn decoded_cache_prunes_stale_lru_queue_entries_on_get() {
+        let mut img_buf = image::RgbaImage::new(2, 2);
+        for pixel in img_buf.pixels_mut() {
+            *pixel = image::Rgba([1, 2, 3, 255]);
+        }
+        let mut png_bytes = Vec::new();
+        img_buf
+            .write_to(
+                &mut std::io::Cursor::new(&mut png_bytes),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+
+        let img = AssetLoader::decode_bytes_to_render_image(&png_bytes).unwrap();
+        let mut cache = DecodedImageCache::new(1024);
+        cache.insert("a".into(), img);
+
+        for _ in 0..500 {
+            assert!(cache.get("a").is_some());
+        }
+        assert_eq!(cache.lru_queue.len(), 1);
     }
 }

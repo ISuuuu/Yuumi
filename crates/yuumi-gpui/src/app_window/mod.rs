@@ -81,14 +81,19 @@ fn prewarm_assets(paths: Vec<String>, cx: &mut Context<MainWindow>) {
             log::error!("[MainWindow] Tokio 运行时未注册，跳过资源预热");
             return;
         };
-        let _ = handle
+        let loaded_any = handle
             .spawn(async move {
                 let loader = asset_loader::global_asset_loader();
-                // 已缓存的路径直接跳过，避免重复解码占满并发窗口
+                // 去重并跳过已缓存路径，避免默认头像/重复英雄图标占满并发窗口
+                let mut seen = std::collections::HashSet::with_capacity(paths.len());
                 let pending: Vec<String> = paths
                     .into_iter()
+                    .filter(|p| seen.insert(p.clone()))
                     .filter(|p| loader.get_cached_render_image(p).is_none())
                     .collect();
+                if pending.is_empty() {
+                    return false;
+                }
                 // P0-2：受控并发（信号量限流 16 路，等价 buffer_unordered(16)），
                 // 防止单张慢图拖慢整批图标上屏
                 let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(16));
@@ -104,10 +109,14 @@ fn prewarm_assets(paths: Vec<String>, cx: &mut Context<MainWindow>) {
                 for t in joins {
                     let _ = t.await;
                 }
+                true
             })
-            .await;
-        // 解码落地后统一重绘一次，避免图片资源加载完成却不刷新
-        let _ = this.update(cx, |_this, cx| cx.notify());
+            .await
+            .unwrap_or(false);
+        // 仅当确实加载了新资源时统一重绘一次
+        if loaded_any {
+            let _ = this.update(cx, |_this, cx| cx.notify());
+        }
     })
     .detach();
 }
@@ -508,6 +517,8 @@ impl MainWindow {
             current_game_cache: None,
             main_window_bounds: None,
         };
+        // 绑定路人集虚拟列表滚动预加载回调（仅使用 WeakEntity，避免强引用环）
+        this.bind_saved_players_scroll_handler(cx);
         // 版本更新后首次启动：默认展示一次公告
         this.show_update_notice_once(cx);
         this

@@ -41,6 +41,21 @@ impl MainWindow {
         .detach();
     }
 
+    /// 绑定虚拟列表滚动预加载回调：使用 WeakEntity 避免循环引用；
+    /// 回调内严禁触碰 `saved_players_view.list_state`（ListState::scroll 持有 borrow_mut）。
+    pub(super) fn bind_saved_players_scroll_handler(&mut self, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        self.saved_players_view
+            .list_state
+            .set_scroll_handler(move |ev, _window, app| {
+                if ev.count > 0 && ev.visible_range.end.saturating_add(6) >= ev.count {
+                    let _ = weak.update(app, |this, cx| {
+                        this.load_more_saved_players(cx);
+                    });
+                }
+            });
+    }
+
     /// 异步拉取路人集首屏（完全剥离到 Tokio 阻塞池，0 阻塞 UI 主线程）
     pub(super) fn reload_saved_players(&mut self, cx: &mut Context<Self>) {
         let storage = self.saved_players_view.storage.clone();
@@ -106,10 +121,7 @@ impl MainWindow {
                         }
                         prewarm_assets(asset_paths, cx);
 
-                        this.saved_players_view.current_page = 1;
-                        this.saved_players_view.total_count = total;
-                        this.saved_players_view.players = list;
-                        this.saved_players_view.is_loading_more = false;
+                        this.saved_players_view.replace_players(list, total);
                         cx.notify();
                     });
                 }
@@ -126,19 +138,20 @@ impl MainWindow {
         .detach();
     }
 
-    /// 异步拉取路人集下一页（完全剥离到 Tokio 阻塞池，0 阻塞 UI 主线程）
-    pub(super) fn load_more_saved_players(&mut self, cx: &mut Context<Self>) {
+    /// 异步拉取路人集下一页（完全剥离到 Tokio 阻塞池，0 阻塞 UI 主线程）。
+    /// 返回是否实际发起了新的后台分页请求。
+    pub(super) fn load_more_saved_players(&mut self, cx: &mut Context<Self>) -> bool {
         if self.saved_players_view.is_loading_more
             || self.saved_players_view.players.len() >= self.saved_players_view.total_count as usize
         {
-            return;
+            return false;
         }
 
         self.saved_players_view.is_loading_more = true;
         let storage = self.saved_players_view.storage.clone();
         let Some(storage) = storage else {
             self.saved_players_view.is_loading_more = false;
-            return;
+            return false;
         };
 
         let next_page = self.saved_players_view.current_page + 1;
@@ -191,18 +204,18 @@ impl MainWindow {
                     }
                     prewarm_assets(asset_paths, cx);
 
-                    this.saved_players_view.players.extend(more);
-                    this.saved_players_view.current_page = next_page;
-                    this.saved_players_view.is_loading_more = false;
+                    this.saved_players_view.append_players(more, next_page);
                     cx.notify();
                 });
             } else {
-                let _ = entity.update(cx, |this, _cx| {
+                let _ = entity.update(cx, |this, cx| {
                     this.saved_players_view.is_loading_more = false;
+                    cx.notify();
                 });
             }
         })
         .detach();
+        true
     }
 
     /// 异步通过 LCU 回填路人集中缺失的召唤师名称、TagLine 与头像
@@ -294,6 +307,7 @@ impl MainWindow {
     ) -> Stateful<Div> {
         let view_entity = cx.entity().clone();
         let view = view_entity.clone();
+        let view_for_item = view_entity.clone();
         let on_action =
             move |action: views::saved_players::SavedPlayersAction,
                   _win: &mut Window,
@@ -332,7 +346,9 @@ impl MainWindow {
                             this.saved_players_view.set_editing_tag(&tag);
                         }
                         SavedPlayersAction::LoadMore => {
-                            this.load_more_saved_players(cx);
+                            if !this.load_more_saved_players(cx) {
+                                return;
+                            }
                         }
                         SavedPlayersAction::SearchInput(q) => {
                             this.saved_players_view.search_query = q;
@@ -471,6 +487,16 @@ impl MainWindow {
                 });
             };
 
-        el.child(self.saved_players_view.render_panel(window, on_action))
+        let on_action_for_item = on_action.clone();
+        el.child(
+            self.saved_players_view
+                .render_panel(window, on_action, move |ix, win, app| {
+                    view_for_item.read(app).saved_players_view.render_list_item(
+                        ix,
+                        win,
+                        on_action_for_item.clone(),
+                    )
+                }),
+        )
     }
 }

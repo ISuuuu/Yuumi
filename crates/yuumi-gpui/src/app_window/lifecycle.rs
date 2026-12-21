@@ -45,10 +45,7 @@ impl MainWindow {
                             self.tft_view.career_request_gen =
                                 self.tft_view.career_request_gen.wrapping_add(1);
 
-                            self.saved_players_view.players.clear();
-                            self.saved_players_view.total_count = 0;
-                            self.saved_players_view.expanded_puuid = None;
-                            self.saved_players_view.expanded_games.clear();
+                            self.saved_players_view.clear_players();
                         }
                         self.own_summoner = Some(s.clone());
                         if is_new_account && self.current_route == Route::Tft {
