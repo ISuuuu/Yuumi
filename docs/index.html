@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Yuumi 是一款基于 GPUI 纯原生 Rust 构建的轻量级高性能英雄联盟客户端辅助工具，通过官方 LCU API 提供对局分析、战绩查询、海克斯大乱斗出装推荐、自动化流程、路人集与云顶之弈辅助。" />
+  <title>Yuumi · 纯原生 Rust 英雄联盟客户端助手</title>
+  <style>
+    :root {
+      --bg: #0E1117;
+      --surface: #161B22;
+      --surface-2: #151A21;
+      --border: rgba(255, 255, 255, .06);
+      --border-strong: rgba(255, 255, 255, .12);
+      --text: #FFFFFF;
+      --text-2: #9BA3AF;
+      --text-3: #B7C0CC;
+      --grad: linear-gradient(135deg, #7B61FF 0%, #4FC3F7 100%);
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box
+    }
+
+    html {
+      scroll-behavior: smooth
+    }
+
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI Variable', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      overflow-x: clip;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding-inline: 120px
+    }
+
+    /* ===== Nav ===== */
+    .nav {
+      height: 72px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border)
+    }
+
+    .nav__logo {
+      display: flex;
+      align-items: center;
+      gap: 10px
+    }
+
+    .nav__mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--grad);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: none
+    }
+
+    .nav__brand {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: .2px
+    }
+
+    .nav__menu {
+      display: flex;
+      align-items: center;
+      gap: 32px
+    }
+
+    .nav__link {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--text-2);
+      transition: color .2s
+    }
+
+    .nav__link:hover {
+      color: #fff
+    }
+
+    /* ===== Hero ===== */
+    .hero {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      gap: 64px;
+      padding-block: 96px
+    }
+
+    .hero__glow {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(40px);
+      pointer-events: none;
+      z-index: 0
+    }
+
+    .hero__glow--1 {
+      width: 560px;
+      height: 560px;
+      right: 120px;
+      top: -200px;
+      background: radial-gradient(circle, rgba(123, 97, 255, .30), transparent 70%)
+    }
+
+    .hero__glow--2 {
+      width: 420px;
+      height: 420px;
+      right: 340px;
+      top: 140px;
+      background: radial-gradient(circle, rgba(79, 195, 247, .22), transparent 70%)
+    }
+
+    .hero__content {
+      position: relative;
+      z-index: 1;
+      flex: 1 1 600px;
+      max-width: 600px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      align-items: flex-start
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-3)
+    }
+
+    .pill__dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 4px;
+      background: var(--grad)
+    }
+
+    .hero__title {
+      font-size: 48px;
+      line-height: 58px;
+      font-weight: 700
+    }
+
+    .hero__title em {
+      font-style: normal;
+      font-weight: 800;
+      background: var(--grad);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent
+    }
+
+    .hero__sub {
+      font-size: 18px;
+      line-height: 29px;
+      color: var(--text-2);
+      max-width: 540px
+    }
+
+    .hero__btns {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 15px;
+      padding: 14px 24px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: transform .2s, box-shadow .2s, border-color .2s;
+      border: 1px solid transparent
+    }
+
+    .btn--primary {
+      background: var(--grad);
+      color: #fff;
+      box-shadow: 0 8px 24px rgba(123, 97, 255, .45)
+    }
+
+    .btn--primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 30px rgba(123, 97, 255, .55)
+    }
+
+    .btn--ghost {
+      background: #1A1F29;
+      color: #fff;
+      border-color: rgba(255, 255, 255, .18)
+    }
+
+    .btn--ghost:hover {
+      border-color: rgba(255, 255, 255, .35)
+    }
+
+    .hero__media {
+      flex: 1 1 560px;
+      max-width: 600px;
+      position: relative;
+      z-index: 1
+    }
+
+    .media-frame {
+      position: relative;
+      padding: 12px;
+      border-radius: 22px;
+      background: linear-gradient(145deg, rgba(226, 232, 240, .14) 0%, rgba(123, 97, 255, .14) 48%, rgba(79, 195, 247, .12) 100%);
+      border: 1px solid rgba(255, 255, 255, .16);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), 0 28px 72px rgba(0, 0, 0, .55), 0 0 60px rgba(123, 97, 255, .14);
+      backdrop-filter: blur(12px);
+      transition: transform .25s ease, border-color .25s ease, box-shadow .25s ease
+    }
+
+    .media-frame:hover {
+      transform: translateY(-2px);
+      border-color: rgba(255, 255, 255, .26);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 32px 80px rgba(0, 0, 0, .62), 0 0 72px rgba(123, 97, 255, .22)
+    }
+
+    .media-frame img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 12px;
+      border: 1px solid rgba(15, 23, 42, .12);
+      box-shadow: 0 10px 30px rgba(6, 10, 20, .38);
+      filter: brightness(.97) contrast(1.01);
+      cursor: zoom-in;
+      transition: filter .25s ease
+    }
+
+    .media-frame:hover img {
+      filter: brightness(1) contrast(1)
+    }
+
+    /* ===== Section heads ===== */
+    .section {
+      padding-block: 96px
+    }
+
+    .section__head {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      align-items: center;
+      margin-bottom: 48px
+    }
+
+    .eyebrow {
+      font-size: 14px;
+      font-weight: 600;
+      background: var(--grad);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent
+    }
+
+    .section__title {
+      font-size: 36px;
+      font-weight: 700
+    }
+
+    .section__sub {
+      font-size: 16px;
+      color: var(--text-2);
+      max-width: 600px
+    }
+
+    /* ===== Features ===== */
+    .features {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 24px
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      transition: border-color .2s
+    }
+
+    .card:hover {
+      border-color: rgba(255, 255, 255, .14)
+    }
+
+    .card__badge {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      background: var(--grad);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: none
+    }
+
+    .card__title {
+      font-size: 16px;
+      font-weight: 700
+    }
+
+    .card__desc {
+      font-size: 14px;
+      line-height: 22px;
+      color: var(--text-2)
+    }
+
+    /* ===== Preview ===== */
+    .preview__tabs-wrap {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 28px
+    }
+
+    .preview__tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      padding: 6px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong)
+    }
+
+    .preview__tab {
+      border: 0;
+      background: transparent;
+      color: var(--text-2);
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 10px 22px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: color .2s, background .2s, box-shadow .2s
+    }
+
+    .preview__tab:hover {
+      color: #fff
+    }
+
+    .preview__tab.is-active {
+      background: var(--grad);
+      color: #fff;
+      box-shadow: 0 6px 18px rgba(123, 97, 255, .35)
+    }
+
+    .preview__media {
+      position: relative;
+      margin: 0 auto;
+      max-width: 1000px
+    }
+
+    .preview__media::before {
+      content: '';
+      position: absolute;
+      inset: -32px 40px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(123, 97, 255, .18) 0%, rgba(79, 195, 247, .10) 45%, transparent 72%);
+      filter: blur(44px);
+      pointer-events: none;
+      z-index: 0
+    }
+
+    .preview__stage {
+      width: 100%;
+      z-index: 1
+    }
+
+    .media-frame img.preview__img {
+      display: none;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1200/910;
+      object-fit: contain
+    }
+
+    .media-frame img.preview__img.is-active {
+      display: block
+    }
+
+    .preview__caption {
+      text-align: center;
+      color: var(--text-2);
+      font-size: 15px;
+      line-height: 24px;
+      max-width: 680px;
+      margin: 24px auto 0
+    }
+
+    .preview__hint {
+      font-size: 13px;
+      color: #6B7280;
+      text-align: center;
+      margin-top: 12px
+    }
+
+    /* ===== Lightbox ===== */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(6, 9, 14, .88);
+      backdrop-filter: blur(8px);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 32px
+    }
+
+    .lightbox.is-open {
+      display: flex
+    }
+
+    .lightbox__img {
+      max-width: min(1280px, 94vw);
+      max-height: 88vh;
+      width: auto;
+      height: auto;
+      border-radius: 14px;
+      border: 6px solid rgba(226, 232, 240, .14);
+      box-shadow: 0 30px 90px rgba(0, 0, 0, .72), 0 0 64px rgba(123, 97, 255, .18)
+    }
+
+    .lightbox__close {
+      position: fixed;
+      top: 20px;
+      right: 24px;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, .2);
+      background: rgba(22, 27, 34, .85);
+      color: #fff;
+      font-size: 22px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: border-color .2s, background .2s
+    }
+
+    .lightbox__close:hover {
+      border-color: rgba(255, 255, 255, .45);
+      background: rgba(34, 41, 52, .95)
+    }
+
+    .lightbox__cap {
+      color: var(--text-3);
+      font-size: 14px;
+      text-align: center;
+      max-width: 720px
+    }
+
+    /* ===== CTA ===== */
+    .cta {
+      position: relative;
+      overflow: hidden;
+      padding-block: 96px
+    }
+
+    .cta__glow {
+      position: absolute;
+      width: 600px;
+      height: 600px;
+      border-radius: 50%;
+      top: -140px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: radial-gradient(circle, rgba(123, 97, 255, .20), transparent 70%);
+      filter: blur(40px);
+      pointer-events: none
+    }
+
+    .cta__panel {
+      position: relative;
+      z-index: 1;
+      max-width: 960px;
+      margin: 0 auto;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 64px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px
+    }
+
+    .cta__title {
+      font-size: 36px;
+      font-weight: 700
+    }
+
+    .cta__sub {
+      font-size: 16px;
+      color: var(--text-2);
+      max-width: 600px
+    }
+
+    .tags {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center
+    }
+
+    .tag {
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      font-size: 13px;
+      font-weight: 500;
+      color: #C7CED8
+    }
+
+    .cta__btns {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      justify-content: center
+    }
+
+    .btn--lg {
+      padding: 16px 32px;
+      font-size: 16px;
+      border-radius: 12px
+    }
+
+    /* ===== Footer ===== */
+    .footer {
+      border-top: 1px solid var(--border)
+    }
+
+    .footer__row {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 28px 120px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap
+    }
+
+    .footer__left {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex-shrink: 0
+    }
+
+    .footer__brand {
+      display: flex;
+      align-items: center;
+      gap: 8px
+    }
+
+    .footer__mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--grad);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: none
+    }
+
+    .footer__copy {
+      font-size: 13px;
+      color: #6B7280
+    }
+
+    .footer__disc {
+      font-size: 13px;
+      color: #7A828E;
+      text-align: right
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width:1024px) {
+      .container {
+        padding-inline: 64px
+      }
+
+      .footer__row {
+        padding: 28px 64px
+      }
+
+      .hero {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 48px;
+        padding-block: 72px
+      }
+
+      .hero__content,
+      .hero__media {
+        flex: none;
+        max-width: 100%;
+        width: 100%
+      }
+
+      .features {
+        grid-template-columns: repeat(2, 1fr)
+      }
+
+      .cta__panel {
+        padding: 48px 32px
+      }
+    }
+
+    @media (max-width:960px) {
+      .footer__row {
+        flex-direction: column;
+        align-items: flex-start
+      }
+
+      .footer__disc {
+        text-align: left
+      }
+    }
+
+    @media (max-width:640px) {
+      .container {
+        padding-inline: 24px
+      }
+
+      .footer__row {
+        padding: 24px
+      }
+
+      .nav {
+        height: auto;
+        min-height: 64px;
+        padding-block: 12px;
+        gap: 12px;
+        flex-wrap: wrap
+      }
+
+      .nav__mark {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px
+      }
+
+      .nav__brand {
+        font-size: 18px
+      }
+
+      .nav__menu {
+        gap: 12px;
+        flex-wrap: wrap
+      }
+
+      .nav__link {
+        font-size: 13px;
+        white-space: nowrap
+      }
+
+      .hero {
+        padding-block: 48px
+      }
+
+      .hero__title {
+        font-size: 34px;
+        line-height: 42px
+      }
+
+      .hero__sub {
+        font-size: 16px
+      }
+
+      .section {
+        padding-block: 64px
+      }
+
+      .section__title {
+        font-size: 28px
+      }
+
+      .features {
+        grid-template-columns: 1fr
+      }
+
+      .cta {
+        padding-block: 64px
+      }
+
+      .cta__title {
+        font-size: 28px
+      }
+
+      .preview__tabs {
+        padding: 4px;
+        gap: 4px
+      }
+
+      .preview__tab {
+        padding: 8px 14px;
+        font-size: 13px
+      }
+
+      .lightbox {
+        padding: 16px
+      }
+
+      .media-frame {
+        padding: 8px;
+        border-radius: 16px
+      }
+
+      .media-frame img {
+        border-radius: 10px
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Nav -->
+  <header class="nav container">
+    <a class="nav__logo" href="#">
+      <span class="nav__mark">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <path d="M12 6.5C9.5 5 6.5 5 4 6V17.5C6.5 16 9.5 16 12 17.5C14.5 16 17.5 16 20 17.5V6C17.5 5 14.5 5 12 6.5Z"
+            stroke="white" stroke-width="1.8" stroke-linejoin="round" />
+          <path d="M12 6.5V17.5" stroke="white" stroke-width="1.8" />
+          <path d="M16.5 4l.7 1.6L19 6.3l-1.8.7L16.5 8.6 15.8 7.3 14 6.3l1.8-.7L16.5 4Z" fill="white" />
+        </svg>
+      </span>
+      <span class="nav__brand">Yuumi</span>
+    </a>
+    <nav class="nav__menu">
+      <a class="nav__link" href="#features">功能</a>
+      <a class="nav__link" href="#preview">截图</a>
+      <a class="nav__link" href="#download">下载</a>
+      <a class="nav__link" href="https://github.com/ISuuuu/Yuumi" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a class="nav__link" href="#about">关于</a>
+    </nav>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero container">
+    <span class="hero__glow hero__glow--1"></span>
+    <span class="hero__glow hero__glow--2"></span>
+    <div class="hero__content">
+      <span class="pill"><span class="pill__dot"></span>Rust + GPUI 原生驱动 · 官方 LCU API</span>
+      <h1 class="hero__title">让你的英雄联盟客户端<br><em>更流畅、更聪明</em></h1>
+      <p class="hero__sub">基于 GPUI 硬件加速渲染与官方 LCU API 构建的轻量级桌面辅助工具，集战绩对局分析、海克斯大乱斗出装推荐、自动化流程、路人集与云顶之弈于一体，本地安全运行。</p>
+      <div class="hero__btns">
+        <a class="btn btn--primary" href="#download">免费下载</a>
+        <a class="btn btn--ghost" href="#features">查看功能</a>
+      </div>
+    </div>
+    <div class="hero__media media-frame">
+      <img src="./image/main.png" width="1200" height="910" alt="Yuumi 主页界面：客户端连接状态、当前游戏阶段与常用功能快捷入口" data-zoom
+        data-caption="主页 · 实时展示客户端连接状态、当前游戏阶段，一键直达生涯、战绩查询、对局信息、OP.GG 与海克斯出装" />
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section class="section container" id="features">
+    <div class="section__head">
+      <span class="eyebrow">功能特性</span>
+      <h2 class="section__title">为召唤师量身打造的全能助手</h2>
+      <p class="section__sub">从选人、对局、战绩复盘到云顶之弈与战利品管理，覆盖客户端日常高频场景。</p>
+    </div>
+    <div class="features">
+      <article class="card">
+        <span class="card__badge">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M12 3l8 4v5c0 4.8-3.4 8.2-8 9-4.6-.8-8-4.2-8-9V7l8-4Z" stroke="white" stroke-width="1.8"
+              stroke-linejoin="round" />
+            <circle cx="12" cy="11" r="2.5" stroke="white" stroke-width="1.8" />
+          </svg>
+        </span>
+        <h3 class="card__title">对局分析与宿命交手</h3>
+        <p class="card__desc">实时展示 10 人段位、近期 KDA 与阵营组队分析，自动回溯历史多局交手记录，曾友/曾敌徽标一目了然。</p>
+      </article>
+      <article class="card">
+        <span class="card__badge">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M5 19V11M12 19V5M19 19V13" stroke="white" stroke-width="1.8" stroke-linecap="round" />
+            <path d="M3 21h18" stroke="white" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </span>
+        <h3 class="card__title">战绩查询与回放观看</h3>
+        <p class="card__desc">支持任意召唤师战绩与 10 人明细查询（SGP + LCU 双源兜底），支持 ROFL 对局回放一键下载与客户端启动观看。</p>
+      </article>
+      <article class="card">
+        <span class="card__badge">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M12 3l7.5 4.3v8.6L12 20.2l-7.5-4.3V7.3L12 3Z" stroke="white" stroke-width="1.8"
+              stroke-linejoin="round" />
+            <path d="M12 8l1.2 2.5L16 11l-2 1.9.5 2.7-2.5-1.3-2.5 1.3.5-2.7L8 11l2.8-.5L12 8Z" fill="white" />
+          </svg>
+        </span>
+        <h3 class="card__title">海克斯出装与板凳席浮窗</h3>
+        <p class="card__desc">海克斯大乱斗（队列 2400）自动弹出独立推荐窗（含梯队、海克斯强化胜率与出装，Alt+X 全局显隐），搭配大乱斗板凳席 15 秒保护期与自动换回悬浮窗。</p>
+      </article>
+      <article class="card">
+        <span class="card__badge">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M13 2L4 14h6l-1 8 9-12h-6l1-8Z" stroke="white" stroke-width="1.8" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <h3 class="card__title">全自动游戏流程</h3>
+        <p class="card__desc">支持自动接受匹配与邀请、自动选人/禁人与召唤师技能、对局结束自动点赞、延迟再来一局、断线重连与多杀自动截图。</p>
+      </article>
+      <article class="card">
+        <span class="card__badge">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1Z" stroke="white" stroke-width="1.8"
+              stroke-linejoin="round" />
+          </svg>
+        </span>
+        <h3 class="card__title">路人集与同局标记</h3>
+        <p class="card__desc">SQLite 本地记录每局同场玩家与相遇频次，支持自定义标签与备注、选人阶段聊天室自动提醒己方标记玩家，支持 JSON 导入导出。</p>
+      </article>
+      <article class="card">
+        <span class="card__badge">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" stroke="white" stroke-width="1.8" />
+            <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" stroke="white" stroke-width="1.8" />
+            <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" stroke="white" stroke-width="1.8" />
+            <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" stroke="white" stroke-width="1.8" />
+          </svg>
+        </span>
+        <h3 class="card__title">云顶之弈与 OP.GG</h3>
+        <p class="card__desc">内置云顶段位/战绩、OP.GG 热门阵容 4×7 站位图与海克斯百科；召唤师峡谷支持 OP.GG 符文与出装方案一键导入装备页。</p>
+      </article>
+      <article class="card">
+        <span class="card__badge">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2-2 2.6-2.6Z"
+              stroke="white" stroke-width="1.8" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <h3 class="card__title">战利品与实用工具箱</h3>
+        <p class="card__desc">支持战利品智能批量开箱、碎片分解与重铸，并提供基于战绩的智能好友清理、一键观战、5v5 自定义房间、生涯背景与客户端黑边修复。</p>
+      </article>
+      <article class="card">
+        <span class="card__badge">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3Z" stroke="white" stroke-width="1.8"
+              stroke-linejoin="round" />
+            <path d="M9 12l2 2 4-4" stroke="white" stroke-width="1.8" stroke-linecap="round"
+              stroke-linejoin="round" />
+          </svg>
+        </span>
+        <h3 class="card__title">Rust + GPUI 纯原生安全</h3>
+        <p class="card__desc">基于 Direct3D 11 硬件加速渲染，极低内存与 CPU 占用，支持 Windows 11 Mica 与浅/深色主题；仅通过官方 LCU API 通信，不注入进程。</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- Preview -->
+  <section class="section container" id="preview">
+    <div class="section__head">
+      <span class="eyebrow">界面预览</span>
+      <h2 class="section__title">纯白水晶极光，亮暗随心切换</h2>
+    </div>
+    <div class="preview__tabs-wrap">
+      <div class="preview__tabs" role="tablist" aria-label="界面截图切换">
+        <button class="preview__tab is-active" type="button" role="tab" aria-selected="true"
+          data-tab="game-info">对局信息</button>
+        <button class="preview__tab" type="button" role="tab" aria-selected="false"
+          data-tab="match-search">战绩查询</button>
+        <button class="preview__tab" type="button" role="tab" aria-selected="false" data-tab="career">生涯总览</button>
+      </div>
+    </div>
+    <div class="preview__media">
+      <div class="preview__stage media-frame">
+        <img class="preview__img is-active" src="./image/game-info.png" width="1200" height="910" loading="eager"
+          data-panel="game-info" data-zoom alt="Yuumi 实时对局信息与宿命交手界面"
+          data-caption="对局信息 · 10 人实时段位、近期 KDA、开黑组队与宿命交手标记" />
+        <img class="preview__img" src="./image/match-search.png" width="1200" height="910" loading="lazy"
+          data-panel="match-search" data-zoom alt="Yuumi 战绩查询与 10 人对局明细界面"
+          data-caption="战绩查询 · 全服召唤师战绩、海克斯强化与 10 人完整对局明细，支持一键下载回放" />
+        <img class="preview__img" src="./image/career.png" width="1200" height="910" loading="lazy" data-panel="career"
+          data-zoom alt="Yuumi 生涯总览与近期战绩界面"
+          data-caption="生涯总览 · 单双/灵活段位、近期 20 场胜率与常用英雄统计" />
+      </div>
+    </div>
+    <p class="preview__caption" id="preview-caption">实时展示当前对局 10 人段位、近 10 场战绩与开黑组队状态，自动标记曾友 / 曾敌宿命交手，一键直达海克斯出装推荐。</p>
+    <p class="preview__hint">点击截图可放大查看完整细节</p>
+  </section>
+
+  <!-- CTA / Download -->
+  <section class="cta container" id="download">
+    <span class="cta__glow"></span>
+    <div class="cta__panel">
+      <h2 class="cta__title">立即体验纯原生 Rust 助手</h2>
+      <p class="cta__sub">完全免费、开源可审计、本地运行不收集数据，提供标准安装包与绿色便携版，内置自动更新。</p>
+      <div class="tags">
+        <span class="tag">Windows 10 / 11</span>
+        <span class="tag">Rust · GPUI (D3D11)</span>
+        <span class="tag">安装包 &amp; 绿色便携版</span>
+        <span class="tag">开源免费</span>
+      </div>
+      <div class="cta__btns">
+        <a class="btn btn--primary btn--lg" href="https://github.com/ISuuuu/Yuumi/releases/latest" target="_blank"
+          rel="noopener noreferrer">下载最新版本</a>
+        <a class="btn btn--ghost btn--lg" href="https://github.com/ISuuuu/Yuumi" target="_blank"
+          rel="noopener noreferrer">GitHub 仓库</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="footer" id="about">
+    <div class="footer__row">
+      <div class="footer__left">
+        <div class="footer__brand">
+          <span class="footer__mark">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M12 6.5C9.5 5 6.5 5 4 6V17.5C6.5 16 9.5 16 12 17.5C14.5 16 17.5 16 20 17.5V6C17.5 5 14.5 5 12 6.5Z"
+                stroke="white" stroke-width="1.8" stroke-linejoin="round" />
+              <path d="M12 6.5V17.5" stroke="white" stroke-width="1.8" />
+            </svg>
+          </span>
+          <span class="nav__brand">Yuumi</span>
+        </div>
+        <span class="footer__copy">Yuumi · 2026 · 与 Riot Games 无官方关联</span>
+      </div>
+      <p class="footer__disc">本工具仅通过 Riot 官方 LCU API 通信，不修改游戏内存、不收集隐私数据，仅供学习交流使用。</p>
+    </div>
+  </footer>
+
+  <!-- Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="截图大图预览">
+    <button class="lightbox__close" type="button" id="lightbox-close" aria-label="关闭预览">&times;</button>
+    <img class="lightbox__img" id="lightbox-img" src="" alt="" />
+    <p class="lightbox__cap" id="lightbox-cap"></p>
+  </div>
+
+  <script>
+    (function () {
+      var captions = {
+        'game-info': '实时展示当前对局 10 人段位、近 10 场战绩与开黑组队状态，自动标记曾友 / 曾敌宿命交手，一键直达海克斯出装推荐。',
+        'match-search': '支持全服召唤师搜索与 10 人完整对局明细，清晰呈现海克斯强化、出装、KDA 与输出面板，支持一键下载与观看 ROFL 回放。',
+        career: '一屏掌握当前召唤师单双 / 灵活段位、近期 20 场胜率、常用英雄统计与战绩流，纯白水晶极光界面清爽通透。'
+      };
+      var tabs = document.querySelectorAll('.preview__tab');
+      var panels = document.querySelectorAll('.preview__img');
+      var captionEl = document.getElementById('preview-caption');
+
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          var key = tab.getAttribute('data-tab');
+          tabs.forEach(function (t) {
+            var active = t === tab;
+            t.classList.toggle('is-active', active);
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          panels.forEach(function (img) {
+            img.classList.toggle('is-active', img.getAttribute('data-panel') === key);
+          });
+          if (captionEl && captions[key]) captionEl.textContent = captions[key];
+        });
+      });
+
+      var lb = document.getElementById('lightbox');
+      var lbImg = document.getElementById('lightbox-img');
+      var lbCap = document.getElementById('lightbox-cap');
+      var lbClose = document.getElementById('lightbox-close');
+
+      function closeLb() {
+        lb.classList.remove('is-open');
+        lbImg.removeAttribute('src');
+      }
+
+      document.querySelectorAll('[data-zoom]').forEach(function (img) {
+        img.addEventListener('click', function () {
+          lbImg.src = img.getAttribute('src');
+          lbImg.alt = img.getAttribute('alt') || '';
+          lbCap.textContent = img.getAttribute('data-caption') || '';
+          lb.classList.add('is-open');
+        });
+      });
+
+      lbClose.addEventListener('click', closeLb);
+      lb.addEventListener('click', function (e) {
+        if (e.target === lb) closeLb();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && lb.classList.contains('is-open')) closeLb();
+      });
+    })();
+  </script>
+
+</body>
+
+</html>
