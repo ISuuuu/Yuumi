@@ -1,3 +1,7 @@
+// Modified by Yuumi (based on gpui 0.2.2):
+// - Fix Windows IME composition key/cursor handling and WM_IME_ENDCOMPOSITION cleanup
+// - Respect scale_factor_override on WM_DPICHANGED and expose handle_size_change to crate
+
 use std::rc::Rc;
 
 use ::util::ResultExt;

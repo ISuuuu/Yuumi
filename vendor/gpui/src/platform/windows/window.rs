@@ -1,3 +1,7 @@
+// Modified by Yuumi (based on gpui 0.2.2):
+// - Support initial and runtime DPI scale_factor_override on Windows
+// - Check IsWindow before RevokeDragDrop/DestroyWindow in Drop to avoid invalid HWND errors
+
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use std::{

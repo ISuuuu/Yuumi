@@ -1,13 +1,15 @@
-//! 极简 Markdown 渲染器（更新日志弹窗专用）。
+//! 极简 Markdown 渲染器（更新日志弹窗与第三方许可声明弹窗共用）。
 //!
-//! 只覆盖 GitHub Release 文案实际使用的语法子集：
-//! 标题 (`#`~`####`)、无序/有序列表、引用 (`>`)、分隔线 (`---`)，
+//! 覆盖 GitHub Release 文案与许可声明实际使用的语法子集：
+//! 标题 (`#`~`####`)、无序/有序列表、引用 (`>`)、分隔线 (`---`)、
+//! 围栏代码块 (`` ``` ``)、管道表格，
 //! 行内 `**粗体**`、`` `行内代码` ``、`[链接](url)`（可点击，经 `App::open_url` 打开）。
 //! 其余语法按普通文本段落降级，渲染观感对齐 Vue 版 `marked` + `markdown-body`。
 
 use std::ops::Range;
 
 use crate::theme::Theme;
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 
 /// 行内样式段
@@ -35,39 +37,106 @@ pub(crate) enum Block {
     Quote(String),
     Rule,
     Paragraph(String),
+    /// 围栏代码块（``` 包裹的原文）
+    Code(String),
+    /// Markdown 表格（表头 + 数据行）
+    Table {
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
 }
 
 /// 块级解析：逐行扫描，连续普通行各自独立成段（中文文案不做空格拼接）。
+/// 支持围栏代码块与管道表格（第三方许可声明文件使用）。
 pub(crate) fn parse_blocks(src: &str) -> Vec<Block> {
-    src.lines()
-        .filter_map(|line| {
-            let t = line.trim_start();
-            if t.is_empty() {
-                return None;
+    let lines: Vec<&str> = src.lines().collect();
+    let mut blocks = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let t = line.trim_start();
+        if t.is_empty() {
+            i += 1;
+            continue;
+        }
+        // 围栏代码块：保留内部原始行，直到下一个 ``` 行
+        if t.starts_with("```") {
+            i += 1;
+            let mut code = Vec::new();
+            while i < lines.len() && !lines[i].trim_start().starts_with("```") {
+                code.push(lines[i]);
+                i += 1;
             }
-            for (prefix, level) in [("# ", 1u8), ("## ", 2), ("### ", 3), ("#### ", 4)] {
-                if let Some(rest) = t.strip_prefix(prefix) {
-                    return Some(Block::Heading(level, rest.trim().into()));
-                }
+            if i < lines.len() {
+                i += 1;
             }
-            if is_horizontal_rule(t) {
-                return Some(Block::Rule);
+            blocks.push(Block::Code(code.join("\n")));
+            continue;
+        }
+        // 管道表格：表头行 + 分隔行 + 若干数据行
+        if t.starts_with('|') && i + 1 < lines.len() && is_table_separator(lines[i + 1]) {
+            let headers = split_table_row(t);
+            i += 2;
+            let mut rows = Vec::new();
+            while i < lines.len() && lines[i].trim_start().starts_with('|') {
+                rows.push(split_table_row(lines[i].trim_start()));
+                i += 1;
             }
-            if t == ">" || t.starts_with("> ") {
-                return Some(Block::Quote(t.trim_start_matches('>').trim().into()));
-            }
-            for marker in ["- ", "* ", "+ "] {
-                if let Some(rest) = t.strip_prefix(marker) {
-                    return Some(Block::ListItem(None, rest.into()));
-                }
-            }
-            if let Some(rest) = ordered_list_rest(t) {
-                let (num, body) = rest;
-                return Some(Block::ListItem(Some(num), body.into()));
-            }
-            Some(Block::Paragraph(t.into()))
-        })
+            blocks.push(Block::Table { headers, rows });
+            continue;
+        }
+        i += 1;
+        if let Some(block) = parse_single_line(t) {
+            blocks.push(block);
+        }
+    }
+    blocks
+}
+
+fn parse_single_line(t: &str) -> Option<Block> {
+    for (prefix, level) in [("# ", 1u8), ("## ", 2), ("### ", 3), ("#### ", 4)] {
+        if let Some(rest) = t.strip_prefix(prefix) {
+            return Some(Block::Heading(level, rest.trim().into()));
+        }
+    }
+    if is_horizontal_rule(t) {
+        return Some(Block::Rule);
+    }
+    if t == ">" || t.starts_with("> ") {
+        return Some(Block::Quote(t.trim_start_matches('>').trim().into()));
+    }
+    for marker in ["- ", "* ", "+ "] {
+        if let Some(rest) = t.strip_prefix(marker) {
+            return Some(Block::ListItem(None, rest.into()));
+        }
+    }
+    if let Some(rest) = ordered_list_rest(t) {
+        let (num, body) = rest;
+        return Some(Block::ListItem(Some(num), body.into()));
+    }
+    Some(Block::Paragraph(t.into()))
+}
+
+/// 拆分管道表格行：去掉首尾 `|` 后按 `|` 切分并 trim 各单元格。
+fn split_table_row(line: &str) -> Vec<String> {
+    line.trim()
+        .trim_matches('|')
+        .split('|')
+        .map(|cell| cell.trim().to_string())
         .collect()
+}
+
+/// 判断表格分隔行（如 `| --- | --- | --- |`）。
+fn is_table_separator(line: &str) -> bool {
+    let t = line.trim();
+    if !t.starts_with('|') || !t.ends_with('|') {
+        return false;
+    }
+    let cells = split_table_row(t);
+    !cells.is_empty()
+        && cells
+            .iter()
+            .all(|c| !c.is_empty() && c.contains('-') && c.chars().all(|ch| ch == '-' || ch == ':'))
 }
 
 fn is_horizontal_rule(t: &str) -> bool {
@@ -179,8 +248,13 @@ fn find_link(rest: &str) -> Option<(String, String)> {
 
 /// 渲染 Markdown 为块元素列表；字号与配色由各块自持，容器只需提供纵向布局。
 pub fn render_markdown(md: &str) -> Vec<AnyElement> {
+    render_blocks(&parse_blocks(md))
+}
+
+/// 渲染预解析的块级元素列表（便于静态长文档通过 `OnceLock` 缓存解析结果）。
+pub(crate) fn render_blocks(blocks: &[Block]) -> Vec<AnyElement> {
     let mut elements = Vec::new();
-    for (ix, block) in parse_blocks(md).into_iter().enumerate() {
+    for (ix, block) in blocks.iter().enumerate() {
         match block {
             Block::Heading(level, text) => {
                 let size = match level {
@@ -190,17 +264,21 @@ pub fn render_markdown(md: &str) -> Vec<AnyElement> {
                 };
                 elements.push(
                     div()
+                        .w_full()
+                        .min_w_0()
                         .text_size(size)
                         .font_weight(FontWeight::BOLD)
                         .text_color(Theme::TEXT_PRIMARY())
-                        .child(inline_element(&parse_inline(&text), ix))
+                        .child(inline_element(&parse_inline(text), ix))
                         .into_any_element(),
                 );
             }
             Block::ListItem(marker, text) => {
-                let marker_text = marker.unwrap_or_else(|| "•".into());
+                let marker_text = marker.clone().unwrap_or_else(|| "•".into());
                 elements.push(
                     div()
+                        .w_full()
+                        .min_w_0()
                         .flex()
                         .flex_row()
                         .pl(px(10.0))
@@ -218,7 +296,7 @@ pub fn render_markdown(md: &str) -> Vec<AnyElement> {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(inline_element(&parse_inline(&text), ix)),
+                                .child(inline_element(&parse_inline(text), ix)),
                         )
                         .into_any_element(),
                 );
@@ -226,6 +304,8 @@ pub fn render_markdown(md: &str) -> Vec<AnyElement> {
             Block::Quote(text) => {
                 elements.push(
                     div()
+                        .w_full()
+                        .min_w_0()
                         .flex()
                         .flex_row()
                         .border_l_2()
@@ -238,7 +318,7 @@ pub fn render_markdown(md: &str) -> Vec<AnyElement> {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(inline_element(&parse_inline(&text), ix)),
+                                .child(inline_element(&parse_inline(text), ix)),
                         )
                         .into_any_element(),
                 );
@@ -252,13 +332,92 @@ pub fn render_markdown(md: &str) -> Vec<AnyElement> {
                         .into_any_element(),
                 );
             }
+            Block::Code(code) => {
+                elements.push(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .px(px(14.0))
+                        .py(px(12.0))
+                        .rounded_md()
+                        .bg(Theme::HOVER_BG())
+                        .border_1()
+                        .border_color(Theme::CARD_BORDER().opacity(0.4))
+                        .font_family("Consolas")
+                        .text_size(px(11.5))
+                        .line_height(relative(1.5))
+                        .text_color(Theme::TEXT_SECONDARY())
+                        .child(code.clone())
+                        .into_any_element(),
+                );
+            }
+            Block::Table { headers, rows } => {
+                let cols = headers.len().max(1);
+                let mut table = div()
+                    .w_full()
+                    .border_1()
+                    .border_color(Theme::CARD_BORDER().opacity(0.5))
+                    .rounded_md()
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col();
+                let mut header_row = div()
+                    .flex()
+                    .w_full()
+                    .bg(Theme::HOVER_BG())
+                    .border_b_1()
+                    .border_color(Theme::CARD_BORDER().opacity(0.5));
+                for cell in headers {
+                    header_row = header_row.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .px(px(8.0))
+                            .py(px(5.0))
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(Theme::TEXT_PRIMARY())
+                            .child(cell.clone()),
+                    );
+                }
+                table = table.child(header_row);
+                for (r, row) in rows.iter().enumerate() {
+                    let mut row_el = div().flex().w_full().when(r + 1 < rows.len(), |d| {
+                        d.border_b_1()
+                            .border_color(Theme::CARD_BORDER().opacity(0.35))
+                    });
+                    for c in 0..cols {
+                        let cell = row.get(c).map(String::as_str).unwrap_or("");
+                        let cell_id = ix.saturating_mul(100_000) + r * cols + c;
+                        let cell_el = div()
+                            .flex_1()
+                            .min_w_0()
+                            .px(px(8.0))
+                            .py(px(4.0))
+                            .text_size(px(11.0))
+                            .line_height(relative(1.4));
+                        let cell_el = if cell.contains(['*', '`', '[']) {
+                            cell_el.child(inline_element(&parse_inline(cell), cell_id))
+                        } else {
+                            cell_el
+                                .text_color(Theme::TEXT_SECONDARY())
+                                .child(cell.to_string())
+                        };
+                        row_el = row_el.child(cell_el);
+                    }
+                    table = table.child(row_el);
+                }
+                elements.push(table.into_any_element());
+            }
             Block::Paragraph(text) => {
                 elements.push(
                     div()
+                        .w_full()
+                        .min_w_0()
                         .text_size(px(12.5))
                         .line_height(relative(1.5))
                         .text_color(Theme::TEXT_SECONDARY())
-                        .child(inline_element(&parse_inline(&text), ix))
+                        .child(inline_element(&parse_inline(text), ix))
                         .into_any_element(),
                 );
             }
@@ -348,6 +507,27 @@ mod tests {
                 Block::Quote("引用说明".into()),
                 Block::Rule,
                 Block::Paragraph("普通段落文本".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_blocks_supports_fenced_code_and_tables() {
+        let blocks = parse_blocks(
+            "## 依赖清单\n\n| Crate | Version | License |\n| --- | --- | --- |\n| gpui | 0.2.2 | Apache-2.0 |\n| serde | 1.0.0 | MIT OR Apache-2.0 |\n\n```text\nPermission is hereby granted\n```\n",
+        );
+        assert_eq!(
+            blocks,
+            vec![
+                Block::Heading(2, "依赖清单".into()),
+                Block::Table {
+                    headers: vec!["Crate".into(), "Version".into(), "License".into()],
+                    rows: vec![
+                        vec!["gpui".into(), "0.2.2".into(), "Apache-2.0".into()],
+                        vec!["serde".into(), "1.0.0".into(), "MIT OR Apache-2.0".into()],
+                    ],
+                },
+                Block::Code("Permission is hereby granted".into()),
             ]
         );
     }

@@ -691,8 +691,32 @@ impl MainWindow {
             SettingsAction::ToggleChangelog => {
                 self.settings_view.show_changelog = !self.settings_view.show_changelog;
                 if self.settings_view.show_changelog {
+                    self.settings_view.show_licenses = false;
                     self.load_release_notes(false, cx);
                 }
+                cx.notify();
+            }
+            SettingsAction::ToggleLicenses => {
+                let opening = !self.settings_view.show_licenses;
+                self.settings_view.show_licenses = opening;
+                if opening {
+                    self.settings_view.show_changelog = false;
+                    self.settings_view.licenses_drag.set(None);
+                    self.settings_view
+                        .licenses_scroll
+                        .set_offset(gpui::point(px(0.0), px(0.0)));
+                    // 滚动容器尺寸要在首帧绘制后才测量出来，下一帧补一次重绘让滑块出现
+                    let view = cx.entity().clone();
+                    window.on_next_frame(move |_window, app| {
+                        view.update(app, |_, cx| cx.notify());
+                    });
+                }
+                cx.notify();
+            }
+            SettingsAction::SetLicensesScroll(offset_y) => {
+                self.settings_view
+                    .licenses_scroll
+                    .set_offset(gpui::point(px(0.0), px(offset_y)));
                 cx.notify();
             }
             SettingsAction::RefreshChangelog => self.load_release_notes(true, cx),

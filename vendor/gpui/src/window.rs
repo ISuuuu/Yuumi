@@ -1,3 +1,8 @@
+// Modified by Yuumi (based on gpui 0.2.2):
+// - Avoid full redraw on pure window move (WM_MOVE) in bounds_changed
+// - Add runtime set_scale_factor_override support
+// - Ignore benign "window not found" race logs during window close
+
 #[cfg(any(feature = "inspector", debug_assertions))]
 use crate::Inspector;
 use crate::{

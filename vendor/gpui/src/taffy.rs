@@ -1,3 +1,6 @@
+// Modified by Yuumi (based on gpui 0.2.2):
+// - Explicitly type float literals as f32 (0.0_f32 / 1.0_f32) to fix future-incompat warnings
+
 use crate::{
     AbsoluteLength, App, Bounds, DefiniteLength, Edges, Length, Pixels, Point, Size, Style, Window,
     point, size,

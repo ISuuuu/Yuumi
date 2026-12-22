@@ -1,3 +1,6 @@
+// Modified by Yuumi (based on gpui 0.2.2):
+// - Set DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA to fix Windows Mica rounded corner dark fringes
+
 use std::{
     mem::ManuallyDrop,
     sync::{Arc, OnceLock},

@@ -1,3 +1,6 @@
+// Modified by Yuumi (based on gpui 0.2.2):
+// - Add scale_factor_override to WindowOptions/WindowParams and PlatformWindow::set_scale_factor_override
+
 mod app_menu;
 mod keyboard;
 mod keystroke;

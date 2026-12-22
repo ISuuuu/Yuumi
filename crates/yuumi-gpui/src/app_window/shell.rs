@@ -336,6 +336,19 @@ impl Render for MainWindow {
                                 },
                             ))
                         },
+                    )
+                    .when(
+                        self.current_route == Route::Settings && self.settings_view.show_licenses,
+                        |this| {
+                            let v = view_entity.clone();
+                            this.child(self.settings_view.render_licenses_modal(
+                                move |action, win, app| {
+                                    v.update(app, |this, cx| {
+                                        this.handle_settings_action(action, win, cx);
+                                    });
+                                },
+                            ))
+                        },
                     ),
             )
             // 3. 右下角公告通知弹窗 (NoticePopup)

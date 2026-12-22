@@ -1,3 +1,6 @@
+// Modified by Yuumi (based on gpui 0.2.2):
+// - Add `..` in WindowParams destructuring to accommodate scale_factor_override
+
 use super::{BoolExt, MacDisplay, NSRange, NSStringExt, ns_string, renderer};
 use crate::{
     AnyWindowHandle, Bounds, Capslock, DisplayLink, ExternalPaths, FileDropEvent,

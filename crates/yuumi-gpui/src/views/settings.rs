@@ -24,6 +24,8 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::cell::Cell;
 use std::collections::HashSet;
+use std::rc::Rc;
+use std::sync::OnceLock;
 use yuumi_core::config::{AppConfig, WEGAME_MARKER};
 
 /// 设置项交互动作枚举
@@ -113,10 +115,16 @@ pub enum SettingsAction {
 
     // ─── 7. 关于 ───
     ToggleChangelog,
+    ToggleLicenses,
+    /// 第三方许可弹窗滚动条拖拽：按像素设置纵向滚动偏移
+    SetLicensesScroll(f32),
     RefreshChangelog,
     OpenRepo,
     OpenIssues,
 }
+
+/// 构建时嵌入的第三方依赖许可声明（assets/THIRD_PARTY_LICENSES.md）
+const THIRD_PARTY_LICENSES: &str = include_str!("../../assets/THIRD_PARTY_LICENSES.md");
 
 /// 24 色全色谱调色盘（覆盖暖色、冷色、粉紫与灰阶全光谱）
 pub const FULL_SPECTRUM_PALETTE: [&str; 24] = [
@@ -1027,6 +1035,13 @@ pub struct SettingsView {
 
     // 更新日志弹窗
     pub show_changelog: bool,
+    /// 第三方开源许可全文弹窗
+    pub show_licenses: bool,
+    /// 第三方许可弹窗滚动容器句柄（自定义滚动条读取与拖拽）
+    pub licenses_scroll: ScrollHandle,
+    /// 滚动条拖拽状态：(按下时鼠标 Y, 按下时滚动偏移 Y)
+    pub licenses_drag: Rc<Cell<Option<(f32, f32)>>>,
+
     pub release_loading: bool,
     pub release_notes: Vec<yuumi_core::update::ReleaseEntry>,
     pub release_error: Option<String>,
@@ -1073,6 +1088,9 @@ impl SettingsView {
             color_hex_focus: None,
 
             show_changelog: false,
+            show_licenses: false,
+            licenses_scroll: ScrollHandle::new(),
+            licenses_drag: Rc::new(Cell::new(None)),
             release_loading: false,
             release_notes: Vec::new(),
             release_error: None,
@@ -2668,6 +2686,7 @@ impl SettingsView {
         F: Fn(SettingsAction, &mut Window, &mut App) + 'static + Clone,
     {
         let act_log = on_action.clone();
+        let act_licenses = on_action.clone();
         let act_repo = on_action.clone();
         let act_issues = on_action.clone();
 
@@ -2741,6 +2760,13 @@ impl SettingsView {
                             crate::i18n::t("settings.aboutIssues"),
                             false,
                             move |_ev, win, app| act_issues(SettingsAction::OpenIssues, win, app),
+                        ))
+                        .child(action_button(
+                            crate::i18n::t("settings.aboutLicensesBtn"),
+                            false,
+                            move |_ev, win, app| {
+                                act_licenses(SettingsAction::ToggleLicenses, win, app)
+                            },
                         )),
                 ),
         )
@@ -2891,6 +2917,204 @@ impl SettingsView {
         )
         .with_priority(10)
     }
+
+    // ─── 第三方开源许可全文模态浮层 ───
+    pub fn render_licenses_modal<F>(&self, on_action: F) -> impl IntoElement
+    where
+        F: Fn(SettingsAction, &mut Window, &mut App) + 'static + Clone,
+    {
+        let act_close = on_action.clone();
+
+        // 自定义纵向滚动条：按内容/视口高度算滑块尺寸与偏移，支持鼠标拖拽
+        let scroll_for_bar = self.licenses_scroll.clone();
+        let max_scroll = f32::from(scroll_for_bar.max_offset().height);
+        let viewport_h = f32::from(scroll_for_bar.bounds().size.height);
+        let offset_y = f32::from(scroll_for_bar.offset().y);
+        let track_inset = 6.0;
+        let track_h = (viewport_h - track_inset * 2.0).max(1.0);
+        let show_scrollbar = max_scroll > 0.5 && viewport_h > 1.0;
+        let thumb_h = if show_scrollbar {
+            (viewport_h * viewport_h / (viewport_h + max_scroll)).clamp(24.0, track_h)
+        } else {
+            0.0
+        };
+        let progress = if show_scrollbar {
+            (-offset_y / max_scroll).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let thumb_top = (track_h - thumb_h) * progress;
+
+        let drag_move = self.licenses_drag.clone();
+        let drag_up = self.licenses_drag.clone();
+        let drag_down = self.licenses_drag.clone();
+        let scroll_move = self.licenses_scroll.clone();
+        let scroll_down = self.licenses_scroll.clone();
+        let act_drag = on_action.clone();
+
+        deferred(
+            div()
+                .id("licenses-modal-backdrop")
+                .absolute()
+                .inset_0()
+                .bg(rgba(0x00000066))
+                .flex()
+                .items_center()
+                .justify_center()
+                .occlude()
+                .on_mouse_move(move |ev: &MouseMoveEvent, win, app| {
+                    let Some((start_y, start_offset)) = drag_move.get() else {
+                        return;
+                    };
+                    if !ev.dragging() {
+                        drag_move.set(None);
+                        return;
+                    }
+                    let max_scroll = f32::from(scroll_move.max_offset().height);
+                    let viewport_h = f32::from(scroll_move.bounds().size.height);
+                    if max_scroll <= 0.0 || viewport_h <= 0.0 {
+                        return;
+                    }
+                    let track_h = (viewport_h - 12.0).max(1.0);
+                    let thumb_h =
+                        (viewport_h * viewport_h / (viewport_h + max_scroll)).clamp(24.0, track_h);
+                    let travel = (track_h - thumb_h).max(1.0);
+                    let ratio = max_scroll / travel;
+                    let delta_y = f32::from(ev.position.y) - start_y;
+                    let new_offset = (start_offset - delta_y * ratio).clamp(-max_scroll, 0.0);
+                    act_drag(SettingsAction::SetLicensesScroll(new_offset), win, app);
+                })
+                .on_mouse_up(MouseButton::Left, move |_ev, _win, _app| {
+                    drag_up.set(None);
+                })
+                .child(
+                    div()
+                        .w(px(760.0))
+                        .max_w(relative(0.92))
+                        .h(px(640.0))
+                        .max_h(relative(0.88))
+                        .bg(Theme::POPUP_BG())
+                        .rounded_xl()
+                        .shadow_xl()
+                        .border_1()
+                        .border_color(Theme::CARD_BORDER())
+                        .overflow_hidden()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .w_full()
+                                .px(px(20.0))
+                                .py(px(14.0))
+                                .border_b_1()
+                                .border_color(Theme::CARD_BORDER().opacity(0.6))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_size(px(15.0))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(Theme::TEXT_PRIMARY())
+                                        .child(crate::i18n::t("settings.aboutLicensesTitle")),
+                                )
+                                .child(
+                                    div()
+                                        .size(px(24.0))
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_size(px(14.0))
+                                        .text_color(Theme::TEXT_MUTED())
+                                        .hover(|s| {
+                                            s.bg(Theme::HOVER_BG())
+                                                .text_color(Theme::TEXT_PRIMARY())
+                                        })
+                                        .on_mouse_down(MouseButton::Left, move |_ev, win, app| {
+                                            act_close(SettingsAction::ToggleLicenses, win, app)
+                                        })
+                                        .child("✕"),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .relative()
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_hidden()
+                                .child(
+                                    div()
+                                        .id("licenses-body-scroll")
+                                        .size_full()
+                                        .overflow_y_scroll()
+                                        .track_scroll(&self.licenses_scroll)
+                                        .pl(px(20.0))
+                                        .pr(px(22.0))
+                                        .py(px(16.0))
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .min_w_0()
+                                                .flex()
+                                                .flex_col()
+                                                .gap(px(10.0))
+                                                .debug_selector(|| "licenses-content".into())
+                                                .children({
+                                                    static PARSED_LICENSES: OnceLock<
+                                                        Vec<markdown::Block>,
+                                                    > = OnceLock::new();
+                                                    markdown::render_blocks(
+                                                        PARSED_LICENSES.get_or_init(|| {
+                                                            markdown::parse_blocks(
+                                                                THIRD_PARTY_LICENSES,
+                                                            )
+                                                        }),
+                                                    )
+                                                }),
+                                        ),
+                                )
+                                .when(show_scrollbar, |d| {
+                                    d.child(
+                                        div()
+                                            .id("licenses-scrollbar-track")
+                                            .absolute()
+                                            .top(px(track_inset))
+                                            .bottom(px(track_inset))
+                                            .right(px(3.0))
+                                            .w(px(12.0))
+                                            .child(
+                                                div()
+                                                    .id("licenses-scrollbar-thumb")
+                                                    .absolute()
+                                                    .top(px(thumb_top))
+                                                    .left(px(3.0))
+                                                    .w(px(6.0))
+                                                    .h(px(thumb_h))
+                                                    .rounded_full()
+                                                    .bg(Theme::TEXT_MUTED().opacity(0.45))
+                                                    .hover(|s| {
+                                                        s.bg(Theme::ACCENT_PRIMARY().opacity(0.75))
+                                                    })
+                                                    .cursor_pointer()
+                                                    .on_mouse_down(
+                                                        MouseButton::Left,
+                                                        move |ev, _win, _app| {
+                                                            drag_down.set(Some((
+                                                                f32::from(ev.position.y),
+                                                                f32::from(scroll_down.offset().y),
+                                                            )));
+                                                        },
+                                                    ),
+                                            ),
+                                    )
+                                }),
+                        ),
+                ),
+        )
+        .with_priority(10)
+    }
 }
 
 #[cfg(test)]
@@ -2899,8 +3123,8 @@ mod render_tests {
     // 遮蔽标准 #[test]（见 theme.rs 先例），测试模块不能 use super::*
     use super::{SettingsAction, SettingsView};
     use gpui::{
-        point, px, size, App, AppContext, Context, Entity, IntoElement, Render, TestAppContext,
-        Window,
+        div, point, px, size, App, AppContext, Context, Entity, IntoElement, ParentElement, Pixels,
+        Render, Size, Styled, TestAppContext, Window,
     };
     use yuumi_core::config::AppConfig;
 
@@ -2908,6 +3132,268 @@ mod render_tests {
     struct GroupView {
         settings: Entity<SettingsView>,
         config: AppConfig,
+    }
+
+    /// 只渲染第三方许可弹窗的壳视图（模拟 shell.rs 的 relative 定位父容器）
+    struct LicensesModalView {
+        settings: Entity<SettingsView>,
+        viewport: Size<Pixels>,
+    }
+
+    impl Render for LicensesModalView {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let settings = self.settings.clone();
+            div()
+                .relative()
+                .w(self.viewport.width)
+                .h(self.viewport.height)
+                .child(self.settings.read(cx).render_licenses_modal(
+                    move |action, _: &mut Window, app: &mut App| {
+                        if let SettingsAction::SetLicensesScroll(offset_y) = action {
+                            settings.update(app, |v, cx| {
+                                v.licenses_scroll
+                                    .set_offset(gpui::point(px(0.0), px(offset_y)));
+                                cx.notify();
+                            });
+                        }
+                    },
+                ))
+        }
+    }
+
+    /// 拖动许可弹窗滚动条应能改变滚动偏移
+    #[gpui::test]
+    fn licenses_scrollbar_can_be_dragged(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, MouseButton};
+        let cx = cx.add_empty_window();
+        let viewport = size(px(900.0), px(700.0));
+        let view = cx.update(|_, cx| cx.new(|_| SettingsView::new()));
+        let modal = cx.update(|_, cx| {
+            cx.new(|_| LicensesModalView {
+                settings: view.clone(),
+                viewport,
+            })
+        });
+        for _ in 0..2 {
+            cx.draw(point(px(0.0), px(0.0)), viewport, |_, _| modal.clone());
+        }
+        let (bounds, max_scroll) = cx.update(|_, app| {
+            let v = view.read(app);
+            (v.licenses_scroll.bounds(), v.licenses_scroll.max_offset())
+        });
+        assert!(max_scroll.height > px(0.0), "内容应可滚动: {max_scroll:?}");
+        let viewport_h = f32::from(bounds.size.height);
+        let track_h = (viewport_h - 12.0).max(1.0);
+        let thumb_h = px(
+            (viewport_h * viewport_h / (viewport_h + f32::from(max_scroll.height)))
+                .clamp(24.0, track_h),
+        );
+        let start = point(
+            bounds.right() - px(9.0),
+            bounds.top() + px(6.0) + thumb_h / 2.0,
+        );
+        let end = point(start.x, start.y + px(80.0));
+        cx.simulate_mouse_move(start, None::<MouseButton>, Modifiers::none());
+        cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+        // 模拟真实帧刷新：生产环境按下时 hover/active 状态会触发一次重绘
+        cx.draw(
+            point(px(0.0), px(0.0)),
+            size(px(900.0), px(700.0)),
+            |_, _| modal.clone(),
+        );
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::none());
+        let offset = cx.update(|_, app| view.read(app).licenses_scroll.offset().y);
+        assert!(
+            offset < px(0.0) && offset > -max_scroll.height,
+            "拖动滑块应向下滚动且不越过底部, offset={offset:?}"
+        );
+    }
+
+    /// 关于页的第三方许可弹窗（含许可全文）可以正常渲染
+    #[gpui::test]
+    fn renders_licenses_modal(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        let viewport = size(px(900.0), px(700.0));
+        let view = cx.update(|_, cx| cx.new(|_| SettingsView::new()));
+        let modal = cx.update(|_, cx| {
+            cx.new(|_| LicensesModalView {
+                settings: view.clone(),
+                viewport,
+            })
+        });
+        cx.draw(point(px(0.0), px(0.0)), viewport, |_, _| modal.clone());
+    }
+
+    /// 最小窗口 880×600 下许可弹窗应受 max_h 约束不溢出，且拖拽移出弹窗外仍能滚动
+    #[gpui::test]
+    fn licenses_modal_fits_min_window_and_drags_outside(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, MouseButton};
+        let cx = cx.add_empty_window();
+        let viewport = size(px(880.0), px(600.0));
+        let view = cx.update(|_, cx| cx.new(|_| SettingsView::new()));
+        let modal = cx.update(|_, cx| {
+            cx.new(|_| LicensesModalView {
+                settings: view.clone(),
+                viewport,
+            })
+        });
+        for _ in 0..2 {
+            cx.draw(point(px(0.0), px(0.0)), viewport, |_, _| modal.clone());
+        }
+        let (bounds, max_scroll) = cx.update(|_, app| {
+            let v = view.read(app);
+            (v.licenses_scroll.bounds(), v.licenses_scroll.max_offset())
+        });
+        assert!(
+            bounds.size.height > px(0.0) && bounds.size.height < px(528.0),
+            "最小窗口下滚动视口高度应小于弹窗最大高度 528px, bounds={bounds:?}"
+        );
+        assert!(
+            bounds.top() > px(0.0) && bounds.bottom() < px(600.0),
+            "最小窗口下弹窗内容应完整位于窗口内, bounds={bounds:?}"
+        );
+        let content_bounds = cx
+            .debug_bounds("licenses-content")
+            .expect("licenses-content 应完成布局");
+        let expected_w = bounds.size.width - px(42.0);
+        assert!(
+            (f32::from(content_bounds.size.width) - f32::from(expected_w)).abs() <= 1.0,
+            "内容区宽度应铺满滚动视口宽度: content={:?}, expected={:?}, scroll={:?}",
+            content_bounds.size.width,
+            expected_w,
+            bounds.size.width
+        );
+        assert!(
+            max_scroll.width <= px(0.5),
+            "长自然段应自动换行、无横向溢出: max_scroll={max_scroll:?}"
+        );
+        assert!(max_scroll.height > px(0.0), "内容应可滚动: {max_scroll:?}");
+        let viewport_h = f32::from(bounds.size.height);
+        let track_h = (viewport_h - 12.0).max(1.0);
+        let thumb_h = px(
+            (viewport_h * viewport_h / (viewport_h + f32::from(max_scroll.height)))
+                .clamp(24.0, track_h),
+        );
+        let start = point(
+            bounds.right() - px(9.0),
+            bounds.top() + px(6.0) + thumb_h / 2.0,
+        );
+        // 拖出弹窗右边缘与下边缘之外
+        let end_outside = point(px(860.0), px(580.0));
+        cx.simulate_mouse_move(start, None::<MouseButton>, Modifiers::none());
+        cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+        cx.draw(
+            point(px(0.0), px(0.0)),
+            size(px(880.0), px(600.0)),
+            |_, _| modal.clone(),
+        );
+        cx.simulate_mouse_move(end_outside, Some(MouseButton::Left), Modifiers::none());
+        let offset = cx.update(|_, app| view.read(app).licenses_scroll.offset().y);
+        assert!(
+            offset < px(0.0) && offset >= -max_scroll.height,
+            "鼠标拖出弹窗边缘后仍应正常滚动, offset={offset:?}"
+        );
+        cx.simulate_mouse_up(end_outside, MouseButton::Left, Modifiers::none());
+        let drag_cleared = cx.update(|_, app| view.read(app).licenses_drag.get().is_none());
+        assert!(drag_cleared, "在弹窗外松开鼠标后应清除拖拽状态");
+    }
+
+    /// 校验 THIRD_PARTY_LICENSES.md 的完整性与合规性，防止后续维护退化
+    #[test]
+    fn third_party_licenses_doc_is_consistent() {
+        use super::THIRD_PARTY_LICENSES;
+        use std::collections::BTreeSet;
+
+        // 1. 表格中所有 SPDX 标识符必须在附录 `### ` 标题中有对应章节
+        let mut tokens = BTreeSet::new();
+        let mut headings = BTreeSet::new();
+        let mut in_table = false;
+        let mut table_rows = 0usize;
+        for line in THIRD_PARTY_LICENSES.lines() {
+            if line.starts_with("### ") {
+                let title = line.trim_start_matches("### ").trim();
+                let key = title.split('（').next().unwrap_or(title).trim();
+                headings.insert(key.to_string());
+                continue;
+            }
+            if line.starts_with("| Crate | Version | License |") {
+                in_table = true;
+                continue;
+            }
+            if in_table {
+                if !line.starts_with('|') {
+                    in_table = false;
+                    continue;
+                }
+                if line.starts_with("| ---") {
+                    continue;
+                }
+                let cols: Vec<&str> = line.trim().trim_matches('|').split('|').collect();
+                assert_eq!(cols.len(), 3, "表格行应有 3 列: {line}");
+                table_rows += 1;
+                let expr = cols[2].trim();
+                for part in expr
+                    .replace(['(', ')'], " ")
+                    .replace('/', " OR ")
+                    .split(" OR ")
+                {
+                    for tok in part.split(" AND ") {
+                        let t = tok.trim();
+                        if !t.is_empty() {
+                            tokens.insert(t.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        assert!(table_rows > 0, "依赖清单表格不应为空");
+        let missing: Vec<&String> = tokens.iter().filter(|t| !headings.contains(*t)).collect();
+        assert!(
+            missing.is_empty(),
+            "以下 SPDX 标识符在附录中缺少对应许可证原文: {missing:?}"
+        );
+
+        // 2. 通用 Apache-2.0 章节不应夹带 Zed Industries 版权头
+        let apache_start = THIRD_PARTY_LICENSES
+            .find("### Apache-2.0\n")
+            .expect("应包含 Apache-2.0 章节");
+        let apache_rest = &THIRD_PARTY_LICENSES[apache_start + "### Apache-2.0\n".len()..];
+        let apache_end = apache_rest.find("\n### ").unwrap_or(apache_rest.len());
+        let apache_section = &apache_rest[..apache_end];
+        assert!(
+            !apache_section.contains("Zed Industries"),
+            "通用 Apache-2.0 原文不应包含 Zed Industries 版权声明"
+        );
+
+        // 3. 应列出全部 7 个本地修改过的 vendor/gpui 文件
+        for file in [
+            "vendor/gpui/src/window.rs",
+            "vendor/gpui/src/platform.rs",
+            "vendor/gpui/src/platform/windows/window.rs",
+            "vendor/gpui/src/platform/windows/events.rs",
+            "vendor/gpui/src/platform/windows/directx_renderer.rs",
+            "vendor/gpui/src/platform/mac/window.rs",
+            "vendor/gpui/src/taffy.rs",
+        ] {
+            assert!(
+                THIRD_PARTY_LICENSES.contains(file),
+                "GPUI 修改说明应包含 {file}"
+            );
+        }
+
+        // 4. Apache-2.0 与 MIT 代码块不应残留 72 列硬换行（应存在 > 120 字符的自然段）
+        for heading in ["### Apache-2.0\n", "### MIT\n"] {
+            let start = THIRD_PARTY_LICENSES
+                .find(heading)
+                .unwrap_or_else(|| panic!("应包含 {heading}"));
+            let rest = &THIRD_PARTY_LICENSES[start + heading.len()..];
+            let end = rest.find("\n### ").unwrap_or(rest.len());
+            let section = &rest[..end];
+            assert!(
+                section.lines().any(|l| l.chars().count() > 120),
+                "{heading} 代码块应已按自然段合并（存在 > 120 字符的连续行）"
+            );
+        }
     }
 
     impl Render for GroupView {
